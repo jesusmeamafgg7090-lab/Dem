@@ -578,8 +578,8 @@ Instance.new("UICorner", TargetInput).CornerRadius = UDim.new(0, 20)
 local tis = Instance.new("UIStroke", TargetInput)
 tis.Color = C.primary; tis.Transparency = 0.7
 TargetInput.FocusLost:Connect(function() NERO.TargetName = TargetInput.Text; Notify("Alvo focado: " .. TargetInput.Text) end)
-
 -- ==================== ABA 3: TP (TELEPORTE) ====================
+-- Usa as variáveis do script mãe: C, LP, Players, Notify, NERO, tabContainers.
 local function createTabButton(name, parent, y, clickFunc)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, 0, 0, 44); btn.Position = UDim2.new(0, 0, 0, y)
@@ -591,74 +591,540 @@ local function createTabButton(name, parent, y, clickFunc)
     return btn
 end
 
-local spawnPos = Vector3.new(0, 50, 0)
-pcall(function()
-    local spawns = workspace:FindFirstChild("SpawnLocation") or workspace:FindFirstChild("Spawns")
-    if spawns then spawnPos = spawns:GetPivot().Position + Vector3.new(0, 5, 0) end
-end)
+do
+    local built, buildErr = pcall(function()
+        local Players = game:GetService("Players")
+        local Workspace = game:GetService("Workspace")
+        local LP = LP or Players.LocalPlayer
+        local tab = tabContainers[3]
+        local tabIsScroll = tab:IsA("ScrollingFrame")
 
-createTabButton("Teleportar para spawn (Spawn)", tabContainers[3], 0, function()
-    if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then 
-        LP.Character.HumanoidRootPart.CFrame = CFrame.new(spawnPos); Notify("Teleportado para o início")
-    end
-end)
+        local GREEN = Color3.fromRGB(70, 220, 120)    -- amigos: nome e contornos
+        local GREEN_BG = Color3.fromRGB(35, 150, 80)  -- amigos: fundo dos botões
+        local RED = Color3.fromRGB(235, 90, 90)
+        local MAX_SAVED = 15                          -- máximo de locais salvos
 
-createTabButton("Teleportar para local", tabContainers[3], 48, function()
-    if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then 
-        LP.Character.HumanoidRootPart.CFrame = CFrame.new(0, 25, 0); Notify("Teleportado para o local desejado")
-    end
-end)
+        local function say(msg) pcall(Notify, msg) end
+        local function track(conn)
+            if NERO and NERO.Connections then table.insert(NERO.Connections, conn) end
+            return conn
+        end
+        local function setSavedPos(cf) if NERO then NERO.SavedPos = cf end end
 
-createTabButton("Salvar Local", tabContainers[3], 96, function()
-    if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
-        NERO.SavedPos = LP.Character.HumanoidRootPart.CFrame; Notify("Local salvo com sucesso!")
-    end
-end)
+        local entries, friends, lastKnown = {}, {}, {}
+        local saved, savedSeq = {}, 0
+        local spectating, busy, destroyed = nil, false, false
 
-createTabButton("Local Salvo", tabContainers[3], 144, function()
-    if NERO.SavedPos and LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
-        LP.Character.HumanoidRootPart.CFrame = NERO.SavedPos; Notify("local salvo")
-    else
-        Notify("Nenhum local foi salvo ainda!")
-    end
-end)
+        -- ================= PERSONAGEM =================
+        local function rootOf(p)
+            local c = p.Character
+            return c and c:FindFirstChild("HumanoidRootPart")
+        end
 
--- >>> LISTA DINÂMICA DE PLAYERS <<<
-local spectatingPlayer = nil
+        local function getMe()
+            local char = LP.Character
+            if not char then return nil end
+            local root = char:FindFirstChild("HumanoidRootPart")
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if root and hum and hum.Health > 0 then return char, root, hum end
+            return nil
+        end
 
-local PlayerListScroll = Instance.new("ScrollingFrame")
-PlayerListScroll.Size = UDim2.new(1, 0, 0, 180)
-PlayerListScroll.Position = UDim2.new(0, 0, 0, 192)
-PlayerListScroll.BackgroundColor3 = C.surface
-PlayerListScroll.BackgroundTransparency = 0.5
-PlayerListScroll.BorderSizePixel = 0
-PlayerListScroll.ScrollBarThickness = 3
-PlayerListScroll.ScrollBarImageColor3 = C.primary
-PlayerListScroll.Parent = tabContainers[3]
-Instance.new("UICorner", PlayerListScroll).CornerRadius = UDim.new(0, 12)
+        -- distância do centro do HumanoidRootPart até o chão (R6 e R15)
+        local function standHeight(hum, root)
+            local h = hum.HipHeight
+            if hum.RigType == Enum.HumanoidRigType.R6 then h = h + 2 end
+            return h + root.Size.Y / 2
+        end
 
-local UIListLayout = Instance.new("UIListLayout")
-UIListLayout.Parent = PlayerListScroll
-UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-UIListLayout.Padding = UDim.new(0, 6)
+        -- parâmetros de raycast/overlap: ignora todos os personagens e peças sem colisão
+        local function newParams()
+            local list = {}
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl.Character then table.insert(list, pl.Character) end
+            end
+            local rp = RaycastParams.new()
+            rp.FilterType = Enum.RaycastFilterType.Exclude
+            rp.FilterDescendantsInstances = list
+            rp.RespectCanCollide = true
+            local op = OverlapParams.new()
+            op.FilterType = Enum.RaycastFilterType.Exclude
+            op.FilterDescendantsInstances = list
+            op.RespectCanCollide = true
+            op.MaxParts = 1
+            return rp, op
+        end
 
-local UIPadding = Instance.new("UIPadding")
-UIPadding.Parent = PlayerListScroll
-UIPadding.PaddingTop = UDim.new(0, 4)
-UIPadding.PaddingLeft = UDim.new(0, 4)
-UIPadding.PaddingRight = UDim.new(0, 4)
-UIPadding.PaddingBottom = UDim.new(0, 4)
+        -- ================= TP INTELIGENTE =================
+        -- p = posição do HumanoidRootPart. "Livre" = nenhuma peça sólida no espaço do corpo
+        local function bodyClear(p, standH, op)
+            local top = p.Y + standH * 0.85
+            local bottom = p.Y - standH + 1.4
+            local h = math.max(top - bottom, 0.5)
+            local cf = CFrame.new(p.X, bottom + h / 2, p.Z)
+            return #Workspace:GetPartBoundsInBox(cf, Vector3.new(2.2, h, 2.2), op) == 0
+        end
 
-local function updatePlayerList()
-    for _, child in pairs(PlayerListScroll:GetChildren()) do
-        if child:IsA("Frame") then child:Destroy() end
-    end
+        -- varre uma coluna X/Z de cima pra baixo e devolve o ponto seguro mais perto de refY
+        local function scanFloors(x, z, refY, standH, rp, op)
+            local best, bestDy
+            local bottomY = refY - 400
+            local origin = Vector3.new(x, refY + 60, z)
+            for _ = 1, 14 do
+                local len = origin.Y - bottomY
+                if len <= 0.5 then break end
+                local hit = Workspace:Raycast(origin, Vector3.new(0, -len, 0), rp)
+                if not hit then break end
+                if hit.Normal.Y >= 0.55 then
+                    local p = Vector3.new(x, hit.Position.Y + standH + 0.05, z)
+                    if bodyClear(p, standH, op) then
+                        local dy = math.abs(p.Y - refY)
+                        if not bestDy or dy < bestDy then best, bestDy = p, dy end
+                    end
+                end
+                origin = Vector3.new(x, hit.Position.Y - 0.3, z)
+            end
+            return best, bestDy
+        end
 
-    for _, p in pairs(Players:GetPlayers()) do
-        if p ~= LP then
+        -- destino fixo (spawn, local salvo...): chão sólido + corpo livre
+        local function findStatic(pos, standH, rp, op)
+            -- 1) o ponto exato já serve?
+            if bodyClear(pos, standH, op) then
+                local f = Workspace:Raycast(pos, Vector3.new(0, -(standH + 4), 0), rp)
+                if f and f.Normal.Y >= 0.55 then
+                    return Vector3.new(pos.X, f.Position.Y + standH + 0.05, pos.Z), true
+                end
+            end
+            -- 2) mesma coluna, outro andar/superfície
+            local p = scanFloors(pos.X, pos.Z, pos.Y, standH, rp, op)
+            if p then return p, true end
+            -- 3) círculos ao redor
+            for _, r in ipairs({ 4, 8, 14, 22 }) do
+                local best, bestDy
+                for i = 0, 7 do
+                    local a = i * math.pi / 4
+                    local c, dy = scanFloors(pos.X + math.cos(a) * r, pos.Z + math.sin(a) * r, pos.Y, standH, rp, op)
+                    if c and (not bestDy or dy < bestDy) then best, bestDy = c, dy end
+                end
+                if best then return best, true end
+            end
+            return nil, false
+        end
+
+        -- destino em player: cai ao lado dele (atrás, direita, esquerda, frente), nunca em beira de buraco
+        local function findNearPlayer(tcf, standH, rp, op)
+            local tpos = tcf.Position
+            local grounded = Workspace:Raycast(tpos, Vector3.new(0, -(standH + 6), 0), rp) ~= nil
+            local look = Vector3.new(tcf.LookVector.X, 0, tcf.LookVector.Z)
+            look = look.Magnitude > 0.01 and look.Unit or Vector3.new(0, 0, -1)
+            local right = Vector3.new(-look.Z, 0, look.X)
+            local dirs = { -look, right, -right, look }
+            for _, dist in ipairs({ 4, 7 }) do
+                for _, d in ipairs(dirs) do
+                    local p = tpos + d * dist
+                    if bodyClear(p, standH, op) then
+                        if not grounded then return p, false end
+                        local f = Workspace:Raycast(p, Vector3.new(0, -(standH + 4), 0), rp)
+                        if f and f.Normal.Y >= 0.55 then
+                            return Vector3.new(p.X, f.Position.Y + standH + 0.05, p.Z), true
+                        end
+                    end
+                end
+            end
+            return tpos, grounded
+        end
+
+        local function yawCF(pos, look)
+            if look and Vector3.new(look.X, 0, look.Z).Magnitude > 0.01 then
+                return CFrame.lookAt(pos, pos + Vector3.new(look.X, 0, look.Z))
+            end
+            return CFrame.new(pos)
+        end
+
+        -- pede pro jogo carregar o mapa ao redor do destino (StreamingEnabled)
+        local function streamAround(pos)
+            if Workspace.StreamingEnabled then
+                pcall(function() LP:RequestStreamAroundAsync(pos, 3) end)
+            end
+        end
+
+        -- só um teleporte por vez
+        local function guard(fn)
+            if busy then say("Aguarde o teleporte atual..."); return end
+            busy = true
+            local ok, err = pcall(fn)
+            busy = false
+            if not ok then
+                warn("[NERO/TP] " .. tostring(err))
+                say("Erro ao teleportar, tente de novo")
+            end
+        end
+
+        -- move o personagem; se o mapa pode estar carregando, segura parado até o chão aparecer
+        local function moveTo(char, root, hum, cf, standH, needFloor)
+            if hum.SeatPart then hum.Sit = false; task.wait(0.12) end
+            local hold = needFloor and Workspace.StreamingEnabled and not root.Anchored
+            if hold then root.Anchored = true end
+            local okMove, errMove = pcall(function()
+                char:PivotTo(cf)
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+                if hold then
+                    local rp = newParams()
+                    local t0 = os.clock()
+                    while os.clock() - t0 < 2.5 do
+                        if Workspace:Raycast(cf.Position, Vector3.new(0, -(standH + 6), 0), rp) then break end
+                        task.wait(0.1)
+                    end
+                end
+            end)
+            if hold then root.Anchored = false end
+            if not okMove then
+                warn("[NERO/TP] " .. tostring(errMove))
+                return false
+            end
+            root.AssemblyLinearVelocity = Vector3.zero
+            if needFloor then
+                task.wait(0.4)
+                local r2 = char:FindFirstChild("HumanoidRootPart")
+                if r2 and r2.Position.Y < cf.Position.Y - 20 then -- caiu pelo mapa: volta uma vez
+                    char:PivotTo(cf)
+                    r2.AssemblyLinearVelocity = Vector3.zero
+                end
+            end
+            return true
+        end
+
+        local function goStatic(pos, look, msg)
+            guard(function()
+                local char, root, hum = getMe()
+                if not char then say("Personagem indisponível!"); return end
+                local standH = standHeight(hum, root)
+                if Workspace.StreamingEnabled and (root.Position - pos).Magnitude > 150 then
+                    say("Carregando o destino...")
+                end
+                streamAround(pos)
+                local rp, op = newParams()
+                local spot, found = findStatic(pos, standH, rp, op)
+                if not found and Workspace.StreamingEnabled then
+                    local t0 = os.clock()
+                    while not found and os.clock() - t0 < 3 do
+                        task.wait(0.3)
+                        rp, op = newParams()
+                        spot, found = findStatic(pos, standH, rp, op)
+                    end
+                end
+                if not found then
+                    spot = pos
+                    say("Sem chão sólido no destino, indo direto pro ponto")
+                end
+                if moveTo(char, root, hum, yawCF(spot, look), standH, found) then
+                    say(msg)
+                else
+                    say("Falha ao teleportar, tente de novo")
+                end
+            end)
+        end
+
+        local function tpToPlayer(p)
+            guard(function()
+                local char, root, hum = getMe()
+                if not char then say("Personagem indisponível!"); return end
+                local tRoot = rootOf(p)
+                if not tRoot and Workspace.StreamingEnabled and lastKnown[p.UserId] then
+                    say("Carregando a área de " .. p.Name .. "...")
+                    streamAround(lastKnown[p.UserId])
+                    local t0 = os.clock()
+                    while not tRoot and os.clock() - t0 < 3 do
+                        task.wait(0.2)
+                        tRoot = rootOf(p)
+                    end
+                end
+                if not tRoot then say("Player indisponível ou fora do alcance!"); return end
+                local tcf = tRoot.CFrame
+                if (root.Position - tcf.Position).Magnitude > 120 then streamAround(tcf.Position) end
+                local standH = standHeight(hum, root)
+                local rp, op = newParams()
+                local spot, grounded = findNearPlayer(tcf, standH, rp, op)
+                if moveTo(char, root, hum, yawCF(spot, tcf.Position - spot), standH, grounded) then
+                    say("Teleportado para " .. p.Name)
+                else
+                    say("Falha ao teleportar, tente de novo")
+                end
+            end)
+        end
+
+        -- procura o spawn de verdade (SpawnLocation do seu time/neutro, ou o primeiro habilitado)
+        local function findSpawn()
+            local rl = LP.RespawnLocation
+            if rl and rl:IsDescendantOf(Workspace) then return rl end
+            local first
+            for _, d in ipairs(Workspace:GetDescendants()) do
+                if d:IsA("SpawnLocation") and d.Enabled then
+                    first = first or d
+                    if d.Neutral or (LP.Team ~= nil and d.TeamColor == LP.TeamColor) then return d end
+                end
+            end
+            if first then return first end
+            for _, nm in ipairs({ "SpawnLocation", "Spawns", "Spawn" }) do
+                local o = Workspace:FindFirstChild(nm)
+                if o then
+                    if o:IsA("BasePart") then return o end
+                    local bp = o:FindFirstChildWhichIsA("BasePart", true)
+                    if bp then return bp end
+                end
+            end
+            return nil
+        end
+
+        local function tpSpawn()
+            local sp = findSpawn()
+            if sp then
+                goStatic(sp.CFrame * Vector3.new(0, sp.Size.Y / 2 + 3.5, 0), sp.CFrame.LookVector, "Teleportado para o início")
+            else
+                goStatic(Vector3.new(0, 50, 0), nil, "Teleportado para o início")
+            end
+        end
+
+        -- ================= INTERFACE: PESQUISA + LISTA =================
+        local Search = Instance.new("TextBox")
+        Search.Size = UDim2.new(1, 0, 0, 36)
+        Search.BackgroundColor3 = C.surface
+        Search.BorderSizePixel = 0
+        Search.Text = ""
+        Search.PlaceholderText = "Pesquisar player (nome ou @conta)"
+        Search.PlaceholderColor3 = Color3.fromRGB(150, 150, 160)
+        Search.TextColor3 = C.text
+        Search.TextSize = 12
+        Search.Font = Enum.Font.GothamMedium
+        Search.TextXAlignment = Enum.TextXAlignment.Left
+        Search.ClearTextOnFocus = false
+        Search.Parent = tab
+        Instance.new("UICorner", Search).CornerRadius = UDim.new(0, 20)
+        local sPad = Instance.new("UIPadding", Search)
+        sPad.PaddingLeft = UDim.new(0, 14); sPad.PaddingRight = UDim.new(0, 14)
+        local sStroke = Instance.new("UIStroke", Search)
+        sStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        sStroke.Color = C.primary; sStroke.Transparency = 0.7
+
+        local PlayerListScroll = Instance.new("ScrollingFrame")
+        PlayerListScroll.Size = UDim2.new(1, 0, 0, 180)
+        PlayerListScroll.Position = UDim2.new(0, 0, 0, 240)
+        PlayerListScroll.BackgroundColor3 = C.surface
+        PlayerListScroll.BackgroundTransparency = 0.5
+        PlayerListScroll.BorderSizePixel = 0
+        PlayerListScroll.ScrollBarThickness = 3
+        PlayerListScroll.ScrollBarImageColor3 = C.primary
+        PlayerListScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+        PlayerListScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+        PlayerListScroll.Parent = tab
+        Instance.new("UICorner", PlayerListScroll).CornerRadius = UDim.new(0, 12)
+
+        local ListLayout = Instance.new("UIListLayout")
+        ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        ListLayout.Padding = UDim.new(0, 6)
+        ListLayout.Parent = PlayerListScroll
+
+        local ListPadding = Instance.new("UIPadding")
+        ListPadding.PaddingTop = UDim.new(0, 4)
+        ListPadding.PaddingLeft = UDim.new(0, 4)
+        ListPadding.PaddingRight = UDim.new(0, 4)
+        ListPadding.PaddingBottom = UDim.new(0, 4)
+        ListPadding.Parent = PlayerListScroll
+
+        local EmptyLabel = Instance.new("TextLabel")
+        EmptyLabel.Size = UDim2.new(1, 0, 0, 28)
+        EmptyLabel.BackgroundTransparency = 1
+        EmptyLabel.TextColor3 = C.text
+        EmptyLabel.TextTransparency = 0.45
+        EmptyLabel.TextSize = 11
+        EmptyLabel.Font = Enum.Font.GothamMedium
+        EmptyLabel.LayoutOrder = 100000
+        EmptyLabel.Visible = false
+        EmptyLabel.Parent = PlayerListScroll
+
+        -- posiciona tudo e ajusta o scroll (único scroll: o da aba; a lista cresce junto)
+        local function relayout()
+            local y = 192
+            for _, s in ipairs(saved) do
+                s.btn.Position = UDim2.new(0, 0, 0, y)
+                y = y + 48
+            end
+            Search.Position = UDim2.new(0, 0, 0, y)
+            y = y + 42
+            local contentH = ListLayout.AbsoluteContentSize.Y + 8
+            local h = 180
+            if tabIsScroll then h = math.max(contentH, 56) end
+            PlayerListScroll.Position = UDim2.new(0, 0, 0, y)
+            PlayerListScroll.Size = UDim2.new(1, 0, 0, h)
+            PlayerListScroll.CanvasSize = UDim2.new(0, 0, 0, contentH)
+            PlayerListScroll.ScrollingEnabled = not tabIsScroll
+            if tabIsScroll then tab.CanvasSize = UDim2.new(0, 0, 0, y + h + 10) end
+        end
+
+        -- ================= LOCAIS SALVOS =================
+        local function removeSaved(item)
+            for i, s in ipairs(saved) do
+                if s == item then table.remove(saved, i); break end
+            end
+            if item.btn then item.btn:Destroy() end
+            local last = saved[#saved]
+            setSavedPos(last and last.cf or nil)
+            relayout()
+            say("Local " .. item.id .. " removido")
+        end
+
+        local function addSaved(cf)
+            savedSeq = savedSeq + 1
+            local item = { id = savedSeq, cf = cf }
+            item.btn = createTabButton("Local " .. item.id, tab, 0, function()
+                goStatic(item.cf.Position, item.cf.LookVector, "Teleportado para o Local " .. item.id)
+            end)
+            local del = Instance.new("TextButton")
+            del.Size = UDim2.new(0, 30, 0, 30)
+            del.Position = UDim2.new(1, -38, 0.5, -15)
+            del.BackgroundTransparency = 1
+            del.Text = "X"
+            del.TextColor3 = RED
+            del.TextSize = 12
+            del.Font = Enum.Font.GothamBold
+            del.ZIndex = item.btn.ZIndex + 1
+            del.Parent = item.btn
+            del.MouseButton1Click:Connect(function() removeSaved(item) end)
+            table.insert(saved, item)
+            relayout()
+            return item
+        end
+
+        local function saveHere()
+            local char, root = getMe()
+            if not char then say("Personagem indisponível!"); return end
+            if #saved >= MAX_SAVED then
+                say("Limite de " .. MAX_SAVED .. " locais. Apague algum (X)")
+                return
+            end
+            local cf = root.CFrame
+            local item = addSaved(cf)
+            setSavedPos(cf)
+            say("Local salvo com sucesso! (Local " .. item.id .. ")")
+        end
+
+        -- ================= BOTÕES FIXOS (mesma posição de antes) =================
+        createTabButton("Teleportar para spawn (Spawn)", tab, 0, tpSpawn)
+
+        createTabButton("Teleportar para local", tab, 48, function()
+            goStatic(Vector3.new(0, 25, 0), nil, "Teleportado para o local desejado")
+        end)
+
+        createTabButton("Salvar Local", tab, 96, saveHere)
+
+        createTabButton("Local Salvo", tab, 144, function()
+            local sp = NERO and NERO.SavedPos
+            if sp then
+                goStatic(sp.Position, sp.LookVector, "Teleportado para o local salvo")
+            else
+                say("Nenhum local foi salvo ainda!")
+            end
+        end)
+
+        -- ================= CÂMERA (VER / VOLTAR) =================
+        local function applyStyle(e)
+            local fr = friends[e.userId] == true
+            local spec = (spectating == e.player)
+            local col = fr and GREEN or C.primary
+            e.stroke.Color = col
+            e.stroke.Transparency = fr and 0.45 or 0.8
+            e.name.TextColor3 = fr and GREEN or C.text
+            e.tp.BackgroundColor3 = fr and GREEN_BG or C.primary
+            e.cam.BackgroundColor3 = spec and (fr and GREEN_BG or C.primary) or C.surface
+            e.cam.Text = spec and "VOLTAR" or "VER"
+            e.camStroke.Color = col
+        end
+
+        local function refreshStyles()
+            for _, e in pairs(entries) do applyStyle(e) end
+        end
+
+        local function stopSpectate(silent)
+            spectating = nil
+            local cam = Workspace.CurrentCamera
+            local c = LP.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            if cam and h then cam.CameraSubject = h end
+            refreshStyles()
+            if not silent then say("Câmera resetada!") end
+        end
+
+        local function startSpectate(p)
+            local c = p.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            local cam = Workspace.CurrentCamera
+            if not (h and cam) then say("Impossível visualizar!"); return end
+            spectating = p
+            cam.CameraSubject = h
+            refreshStyles()
+            say("Observando " .. p.Name)
+        end
+
+        -- ================= LISTA DE PLAYERS =================
+        -- amigos primeiro, depois ordem alfabética
+        local function sortList()
+            local arr = {}
+            for _, e in pairs(entries) do table.insert(arr, e) end
+            table.sort(arr, function(a, b)
+                local fa, fb = friends[a.userId] == true, friends[b.userId] == true
+                if fa ~= fb then return fa end
+                if a.dispL ~= b.dispL then return a.dispL < b.dispL end
+                return a.userId < b.userId
+            end)
+            for i, e in ipairs(arr) do e.card.LayoutOrder = i end
+        end
+
+        -- pesquisa por nome de exibição OU nome da conta (@)
+        local function applyFilter()
+            local q = string.lower(Search.Text)
+            q = string.gsub(q, "^%s+", "")
+            q = string.gsub(q, "%s+$", "")
+            q = string.gsub(q, "^@", "")
+            local shown, total = 0, 0
+            for _, e in pairs(entries) do
+                total = total + 1
+                local match = (q == "")
+                    or (string.find(e.nameL, q, 1, true) ~= nil)
+                    or (string.find(e.dispL, q, 1, true) ~= nil)
+                e.card.Visible = match
+                if match then shown = shown + 1 end
+            end
+            EmptyLabel.Text = (total == 0) and "Nenhum outro player no servidor" or "Nenhum player encontrado"
+            EmptyLabel.Visible = (shown == 0)
+        end
+
+        local function resolveFriend(e)
+            if friends[e.userId] ~= nil then return end
+            task.spawn(function()
+                for attempt = 1, 3 do
+                    local okF, res = pcall(LP.IsFriendsWith, LP, e.userId)
+                    if okF then friends[e.userId] = (res == true); break end
+                    task.wait(2 * attempt)
+                end
+                if e.card.Parent and friends[e.userId] ~= nil then
+                    applyStyle(e)
+                    sortList()
+                end
+            end)
+        end
+
+        local function addEntry(p)
+            if p == LP or entries[p.UserId] then return nil end
+            local e = { player = p, userId = p.UserId, conns = {} }
+            e.nameL = string.lower(p.Name)
+            e.dispL = string.lower(p.DisplayName)
+
             local Card = Instance.new("Frame")
             Card.Size = UDim2.new(1, 0, 0, 40)
             Card.BackgroundColor3 = C.surface
+            Card.BorderSizePixel = 0
             Card.Parent = PlayerListScroll
             Instance.new("UICorner", Card).CornerRadius = UDim.new(0, 15)
             local stroke = Instance.new("UIStroke", Card)
@@ -669,7 +1135,7 @@ local function updatePlayerList()
             NameLabel.Size = UDim2.new(1, -115, 1, 0)
             NameLabel.Position = UDim2.new(0, 10, 0, 0)
             NameLabel.BackgroundTransparency = 1
-            NameLabel.Text = p.DisplayName or p.Name
+            NameLabel.Text = (p.DisplayName ~= p.Name) and (p.DisplayName .. " (@" .. p.Name .. ")") or p.Name
             NameLabel.TextColor3 = C.text
             NameLabel.TextSize = 11
             NameLabel.Font = Enum.Font.GothamMedium
@@ -691,8 +1157,8 @@ local function updatePlayerList()
             local CamBtn = Instance.new("TextButton")
             CamBtn.Size = UDim2.new(0, 45, 0, 26)
             CamBtn.Position = UDim2.new(1, -48, 0, 7)
-            CamBtn.BackgroundColor3 = (spectatingPlayer == p) and C.primary or C.surface
-            CamBtn.Text = (spectatingPlayer == p) and "VOLTAR" or "VER"
+            CamBtn.BackgroundColor3 = C.surface
+            CamBtn.Text = "VER"
             CamBtn.TextColor3 = C.text
             CamBtn.TextSize = 9
             CamBtn.Font = Enum.Font.GothamBold
@@ -702,60 +1168,100 @@ local function updatePlayerList()
             camStroke.Color = C.primary
             camStroke.Transparency = 0.5
 
-            TpBtn.MouseButton1Click:Connect(function()
-                if p.Character and p.Character:FindFirstChild("HumanoidRootPart") and LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
-                    LP.Character.HumanoidRootPart.CFrame = p.Character.HumanoidRootPart.CFrame
-                    Notify("Teleportado para " .. p.Name)
-                else
-                    Notify("Player indisponível!")
-                end
-            end)
+            e.card, e.name, e.stroke = Card, NameLabel, stroke
+            e.tp, e.cam, e.camStroke = TpBtn, CamBtn, camStroke
+            entries[p.UserId] = e
 
+            TpBtn.MouseButton1Click:Connect(function() tpToPlayer(p) end)
             CamBtn.MouseButton1Click:Connect(function()
-                local cam = workspace.CurrentCamera
-                if spectatingPlayer == p then
-                    spectatingPlayer = nil
-                    if LP.Character and LP.Character:FindFirstChild("Humanoid") then
-                        cam.CameraSubject = LP.Character.Humanoid
-                    end
-                    Notify("Câmera resetada!")
-                else
-                    if p.Character and p.Character:FindFirstChild("Humanoid") then
-                        spectatingPlayer = p
-                        cam.CameraSubject = p.Character.Humanoid
-                        Notify("Observando " .. p.Name)
-                    else
-                        Notify("Impossível visualizar!")
+                if spectating == p then stopSpectate(false) else startSpectate(p) end
+            end)
+            -- se o player observado renascer, a câmera acompanha o novo personagem
+            table.insert(e.conns, p.CharacterAdded:Connect(function(c)
+                if spectating ~= p then return end
+                local h = c:WaitForChild("Humanoid", 5)
+                local cam = Workspace.CurrentCamera
+                if h and cam and spectating == p then cam.CameraSubject = h end
+            end))
+
+            applyStyle(e)
+            resolveFriend(e)
+            return e
+        end
+
+        local function onJoin(p)
+            if addEntry(p) then
+                sortList()
+                applyFilter()
+            end
+        end
+
+        local function removeEntry(p)
+            local e = entries[p.UserId]
+            if not e then return end
+            entries[p.UserId] = nil
+            for _, cn in ipairs(e.conns) do cn:Disconnect() end
+            e.card:Destroy()
+            lastKnown[p.UserId] = nil
+            if spectating == p then stopSpectate(true) end
+            applyFilter()
+        end
+
+        -- ================= EVENTOS =================
+        Search:GetPropertyChangedSignal("Text"):Connect(applyFilter)
+        Search.Focused:Connect(function() sStroke.Transparency = 0.2 end)
+        Search.FocusLost:Connect(function() sStroke.Transparency = 0.7 end)
+
+        track(ListLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(relayout))
+
+        if tabIsScroll then
+            track(tab:GetPropertyChangedSignal("Visible"):Connect(function()
+                if tab.Visible then tab.CanvasPosition = Vector2.new(0, 0) end
+            end))
+        end
+
+        track(Players.PlayerAdded:Connect(onJoin))
+        track(Players.PlayerRemoving:Connect(removeEntry))
+        track(LP.CharacterAdded:Connect(function()
+            if spectating then stopSpectate(true) end
+        end))
+
+        -- se a GUI for destruída enquanto observa alguém, devolve a câmera
+        tab.Destroying:Connect(function()
+            destroyed = true
+            if spectating then
+                spectating = nil
+                local c = LP.Character
+                local h = c and c:FindFirstChildOfClass("Humanoid")
+                local cam = Workspace.CurrentCamera
+                if h and cam then cam.CameraSubject = h end
+            end
+            for _, e in pairs(entries) do
+                for _, cn in ipairs(e.conns) do cn:Disconnect() end
+            end
+        end)
+
+        -- guarda a última posição vista de cada player (ajuda a alcançar quem está longe)
+        task.spawn(function()
+            while not destroyed do
+                for _, pl in ipairs(Players:GetPlayers()) do
+                    if pl ~= LP then
+                        local r = rootOf(pl)
+                        if r then lastKnown[pl.UserId] = r.Position end
                     end
                 end
-                updatePlayerList()
-            end)
-        end
-    end
+                task.wait(1)
+            end
+        end)
 
-    PlayerListScroll.CanvasSize = UDim2.new(0, 0, 0, UIListLayout.AbsoluteContentSize.Y + 8)
-end
-
-if tabContainers[3]:IsA("ScrollingFrame") then
-    tabContainers[3]:GetPropertyChangedSignal("Visible"):Connect(function()
-        if tabContainers[3].Visible then
-            tabContainers[3].CanvasPosition = Vector2.new(0, 0)
-        end
+        -- ================= INÍCIO =================
+        for _, p in ipairs(Players:GetPlayers()) do addEntry(p) end
+        sortList()
+        applyFilter()
+        relayout()
     end)
+    if not built then warn("[NERO/TP] erro ao montar a aba: " .. tostring(buildErr)) end
 end
-
-table.insert(NERO.Connections, Players.PlayerAdded:Connect(updatePlayerList))
-table.insert(NERO.Connections, Players.PlayerRemoving:Connect(function(p)
-    if spectatingPlayer == p then
-        spectatingPlayer = nil
-        if LP.Character and LP.Character:FindFirstChild("Humanoid") then
-            workspace.CurrentCamera.CameraSubject = LP.Character.Humanoid
-        end
-    end
-    updatePlayerList()
-end))
-
-updatePlayerList()
 
 -- ==================== ABA 4: VISUAIS & FUN ====================
 local RgTog, RgKnob, RgBtn = createToggle("Rainbow Char (RGB)", tabContainers[4], 144)
