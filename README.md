@@ -2036,7 +2036,7 @@ end))
 
 FBtn.MouseButton1Click:Connect(function() 
     NERO.Fly = not NERO.Fly; updateToggle(FTog, FKnob, NERO.Fly)
-    if NERO.Fly then task.spawn(function() pcall(loadstring(game:HttpGet("https://pastebin.com/raw/hbp8FPaX"))()) end) end 
+    if NERO.Fly then task.spawn(function() pcall(loadstring(game:HttpGet("https://raw.githubusercontent.com/jesusmeamafgg7090-lab/Ii/refs/heads/main/README.md?token=GHSAT0AAAAAAERPRLEGFVTOX52ROLPICTIW2YN4IYA"))()) end) end 
 end)
 -- ==================== BOTÃO MINIMIZAR ====================
 local NFContainer = Instance.new("Frame")
