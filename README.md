@@ -1,29 +1,85 @@
 --==========================================================
--- NERO  //  ABERTURA (loading) v2  //  N laranja fino
+-- NERO  //  ABERTURA (loading) v7  //  QUASE IGUAL À FOTO
 -- Cole ESTE bloco no TOPO do seu script.
--- Ele segura a execução até a animação acabar (~4.5s) e depois
+-- Ele segura a execução até a animação acabar (~3s) e depois
 -- o resto do seu script roda normalmente logo abaixo.
--- Tudo fica dentro de "do ... end", então não gasta variáveis
--- locais do seu script (limite de 200).
+-- Tudo fica dentro de "do ... end".
+--
+-- NOVO v7 (refinado em cima da foto):
+--  * N com brilho em 8 camadas: bloom, borda dourada, linha clara
+--    interna e sombra de "tubo" nas hastes e na diagonal
+--  * Aura quente suave atrás do N e do gorro
+--  * Gorro: dobras do veludo, riscos de luz laranja, pelo com
+--    tufos pontudos nas bordas, pompom com sombra e brilho
+--  * Laço: sombra embaixo, brilho nas voltas, folhas de azevinho
+--    serrilhadas e cristal de neve em cima do laço e do pelo
+--  * Texto "Bem-vindo, apelido" se ajusta sozinho ao tamanho do nome
+--  * Status do canto superior direito proporcional à tela, com
+--    halo no ponto e linha brilhante igual à foto
 --==========================================================
 do
-local Players     = game:GetService("Players")
-local TS          = game:GetService("TweenService")
-local TextService = game:GetService("TextService")
+local Players      = game:GetService("Players")
+local TS           = game:GetService("TweenService")
+local TextService  = game:GetService("TextService")
+local SoundService = game:GetService("SoundService")
 
 ----------------------- CONFIG (mexa aqui) -----------------------
-local NEON      = Color3.fromRGB(255, 106, 0)   -- laranja do N
+local NEON      = Color3.fromRGB(255, 106, 0)   -- laranja do N / brilho
 local TEXTO     = "N está carregando"           -- texto do canto superior direito
-local FUNDO     = 0.4                           -- transparência da tela: 0 = preto total, 1 = invisível
-local ESPESSURA = 3                             -- espessura do N (menor = mais fino)
-local DURACAO   = 4.5                           -- tempo total da abertura (segundos)
+local FUNDO     = 0.15                          -- transparência da tela: 0 = preto total, 1 = invisível
+local DURACAO   = 3.0                           -- tempo total da abertura (segundos; mínimo ~2.4)
 local AGUARDAR  = true                          -- true: o script de baixo só roda depois da abertura
-                                                -- false: a abertura roda em paralelo
+local TAMANHO   = 1.0                           -- tamanho geral da cena (1 = proporção da foto; 1.2 = maior)
+local GORRO     = true                          -- gorro de Natal (false = sem gorro)
+local GORRO_ESC = 1.0                           -- tamanho do gorro (1 = igual à foto)
+local GORRO_X   = 0                             -- mover o gorro: + direita / - esquerda
+local GORRO_Y   = 0                             -- mover o gorro: + baixo / - cima
+local GORRO_ROT = 0                             -- inclinação extra do gorro (graus)
+local LACO      = true                          -- laço + azevinho no N (false = sem)
+local BEMVINDO  = true                          -- "Bem-vindo, apelido" embaixo do N
+local TEXTO_BV  = "Bem-vindo,"                  -- texto antes do apelido
+local BV_TAM    = 72                            -- tamanho do "Bem-vindo" (encolhe sozinho se o nome for grande)
+local ESC_STATUS = 1.0                          -- tamanho do "N está carregando" no canto
+local AURA      = true                          -- brilho quente suave atrás do N (false = sem)
+local NEVE      = true                          -- neve caindo (false = sem neve)
+local NEVE_QTD  = 60                            -- bolinhas de neve (os cristais grandes são fixos)
+local MUSICA    = true                          -- música na abertura (false = sem música)
+local MUSICA_ID = 6974173557                    -- ID do áudio no Roblox
+local MUSICA_VOL  = 0.6                         -- volume (0 a 1)
+local MUSICA_INI  = 0                           -- segundo da música em que ela começa
+local MUSICA_FICA = false                       -- true = a música continua depois da abertura
 ------------------------------------------------------------------
 
-local W, H     = 92, 124                        -- tamanho do N em pixels (largura, altura)
-local COR_TXT  = Color3.fromRGB(255, 240, 225)
-local FONTE    = Enum.Font.GothamMedium
+-- medidas da foto (1448 x 1086) -- não precisa mexer
+local PW, PH       = 1448, 1086
+local NW, NH, NT   = 407, 470, 69               -- N: largura, altura, espessura das hastes
+local DT           = 88                         -- espessura da diagonal
+local DX1, DX2     = 65, 334                    -- diagonal: x do centro no topo e na base
+local NCX, NCY     = 766, 553                   -- centro do N na foto
+local COR_TXT      = Color3.fromRGB(252, 238, 224)
+local FONTE        = Enum.Font.GothamMedium
+local FONTE_S      = Enum.Font.GothamSemibold
+local FONTE_B      = Enum.Font.GothamBold
+
+local PAL = {
+    red    = Color3.fromRGB(200, 40, 8),
+    redd   = Color3.fromRGB(116, 18, 4),
+    org    = Color3.fromRGB(255, 120, 34),
+    luz    = Color3.fromRGB(255, 176, 90),
+    pelo   = Color3.fromRGB(255, 252, 247),
+    som    = Color3.fromRGB(236, 230, 242),
+    som2   = Color3.fromRGB(208, 200, 222),
+    ouro   = Color3.fromRGB(255, 208, 104),
+    fita   = Color3.fromRGB(196, 46, 6),
+    fitad  = Color3.fromRGB(118, 22, 2),
+    folha  = Color3.fromRGB(52, 98, 38),
+    folhab = Color3.fromRGB(176, 170, 74),
+    nervo  = Color3.fromRGB(122, 152, 62),
+    baga   = Color3.fromRGB(198, 26, 16),
+    bagad  = Color3.fromRGB(120, 10, 6),
+    ouroB  = Color3.fromRGB(232, 142, 34),
+    fio    = Color3.fromRGB(255, 238, 178),
+}
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -42,6 +98,7 @@ end
 local function loop(o, t, p, es)
     TS:Create(o, TweenInfo.new(t, es or Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), p):Play()
 end
+local function kp(t, v) return NumberSequenceKeypoint.new(t, v) end
 local function safeParent()
     if gethui then
         local ok, h = pcall(gethui)
@@ -51,30 +108,424 @@ local function safeParent()
     if ok and cg then return cg end
     return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
+local function tela()
+    local vs = Vector2.new(844, 390)
+    pcall(function()
+        local cam = workspace.CurrentCamera
+        if cam and cam.ViewportSize.X > 10 and cam.ViewportSize.Y > 10 then vs = cam.ViewportSize end
+    end)
+    return vs
+end
+local function nomeJogador()
+    local lp = Players.LocalPlayer
+    local n = lp.DisplayName
+    if n == nil or n == "" then n = lp.Name end
+    return n
+end
+local function escapar(s)
+    s = s:gsub("&", "&amp;")
+    s = s:gsub("<", "&lt;")
+    s = s:gsub(">", "&gt;")
+    return s
+end
+local function hex(c)
+    return string.format("#%02X%02X%02X",
+        math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+local function bez(t, a, b, c)
+    local u = 1 - t
+    return Vector2.new(u*u*a.X + 2*u*t*b.X + t*t*c.X, u*u*a.Y + 2*u*t*b.Y + t*t*c.Y)
+end
+local function dbez(t, a, b, c)
+    local u = 1 - t
+    return Vector2.new(2*u*(b.X - a.X) + 2*t*(c.X - b.X), 2*u*(b.Y - a.Y) + 2*t*(c.Y - b.Y))
+end
 
--- ---------- monta um "N" fino feito de 3 linhas ----------
--- L = haste esquerda (sobe), D = diagonal (desce), R = haste direita (sobe)
-local function buildN(parent, th, trans)
-    local pad = ESPESSURA / 2
-    local box = new("Frame", {Name="N", AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
-        Size=UDim2.fromOffset(W, H), BackgroundTransparency=1}, parent)
+-- ---------- cristal de neve (6 pontas + ramos em V) ----------
+local function cristal(pai, pos, d, tr, z)
+    d = math.max(d, 5)
+    local g = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=pos,
+        Size=UDim2.fromOffset(d, d), BackgroundTransparency=1, ZIndex=z or 1}, pai)
+    local R, c = d / 2, d / 2
+    local th = math.max(1, d * 0.05)
+    local COR = Color3.fromRGB(238, 246, 255)
+    local function linha(x, y, len, ang)
+        new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromOffset(x, y),
+            Size=UDim2.fromOffset(len, th), BackgroundColor3=COR, BackgroundTransparency=tr,
+            BorderSizePixel=0, Rotation=ang}, g)
+    end
+    for a = 0, 120, 60 do linha(c, c, d, a) end          -- 3 eixos = 6 pontas
+    if d >= 14 then                                       -- ramos em V (dendrito)
+        for a = 0, 300, 60 do
+            for _, rb in ipairs({{0.42, 0.30}, {0.70, 0.22}}) do
+                local px = c + math.cos(math.rad(a)) * R * rb[1]
+                local py = c + math.sin(math.rad(a)) * R * rb[1]
+                local bl = R * rb[2]
+                for _, s in ipairs({-60, 60}) do
+                    local b = math.rad(a + s)
+                    linha(px + math.cos(b) * bl / 2, py + math.sin(b) * bl / 2, bl, a + s)
+                end
+            end
+        end
+    end
+    local pt = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromOffset(c, c),
+        Size=UDim2.fromOffset(math.max(2, d * 0.14), math.max(2, d * 0.14)), BackgroundColor3=COR,
+        BackgroundTransparency=tr, BorderSizePixel=0}, g)
+    new("UICorner", {CornerRadius=UDim.new(0.5, 0)}, pt)
+    return g
+end
+
+-- ---------- N grosso com neon (camadas: brilho -> borda -> miolo) ----------
+-- e = quanto a camada cresce (+) ou encolhe (-) em volta do N.
+-- Cada camada recorta no retângulo do N, então a diagonal fica certinha.
+local function buildN(parent, e, cor, tr, z, grad, shade)
+    local lh  = NH + 2 * e
+    local sw  = NT + 2 * e
+    local cf = new("Frame", {Name="CamadaN", AnchorPoint=Vector2.new(0.5, 0.5),
+        Position=UDim2.fromScale(0.5, 0.5), Size=UDim2.fromOffset(NW + 2 * e, lh),
+        BackgroundTransparency=1, ClipsDescendants=true, ZIndex=z}, parent)
+
+    local dx  = DX2 - DX1
+    local len = math.sqrt(dx * dx + NH * NH) + 2 * DT + 60
+    local wrap = new("Frame", {Name="Diag", AnchorPoint=Vector2.new(0.5, 0.5),
+        Position=UDim2.fromOffset((DX1 + DX2) / 2 + e, NH / 2 + e),
+        Size=UDim2.fromOffset(len, DT + 2 * e), Rotation=math.deg(math.atan2(NH, dx)),
+        BackgroundTransparency=1, ZIndex=1}, cf)
+    local D = new("Frame", {Size=UDim2.new(0, 0, 1, 0),
+        BackgroundColor3=grad and Color3.new(1, 1, 1) or cor,
+        BackgroundTransparency=tr, BorderSizePixel=0}, wrap)
+    if grad then new("UIGradient", {Rotation=0, Color=grad}, D) end
+    if shade then                                   -- sombra de "tubo" na diagonal
+        local s = new("Frame", {Size=UDim2.fromScale(1, 1), BackgroundColor3=shade,
+            BorderSizePixel=0, ZIndex=2}, D)
+        new("UIGradient", {Rotation=90, Transparency=NumberSequence.new({kp(0, 1), kp(0.5, 0.6), kp(1, 1)})}, s)
+    end
 
     local function haste(x)
-        return new("Frame", {AnchorPoint=Vector2.new(0.5,1),
-            Position=UDim2.new(x, (x == 0) and pad or -pad, 1, 0),
-            Size=UDim2.fromOffset(th, 0), BackgroundColor3=NEON,
-            BackgroundTransparency=trans, BorderSizePixel=0}, box)
+        local f = new("Frame", {AnchorPoint=Vector2.new(0, 1), Position=UDim2.fromOffset(x, lh),
+            Size=UDim2.fromOffset(sw, 0), BackgroundColor3=grad and Color3.new(1, 1, 1) or cor,
+            BackgroundTransparency=tr, BorderSizePixel=0, ZIndex=2}, cf)
+        new("UICorner", {CornerRadius=UDim.new(0, 5)}, f)
+        if grad then new("UIGradient", {Rotation=90, Color=grad}, f) end
+        if shade then                               -- sombra de "tubo" nas hastes
+            local s = new("Frame", {Size=UDim2.fromScale(1, 1), BackgroundColor3=shade,
+                BorderSizePixel=0, ZIndex=2}, f)
+            new("UICorner", {CornerRadius=UDim.new(0, 5)}, s)
+            new("UIGradient", {Transparency=NumberSequence.new({kp(0, 1), kp(0.5, 0.62), kp(1, 1)})}, s)
+        end
+        return f
     end
-    local L, R = haste(0), haste(1)
+    return {L=haste(0), D=D, R=haste(NW - NT), alvo=UDim2.fromOffset(sw, lh), tr=tr}
+end
 
-    local dx = W - 2 * pad
-    local wrap = new("Frame", {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
-        Size=UDim2.fromOffset(math.sqrt(dx*dx + H*H), th), Rotation=math.deg(math.atan2(H, dx)),
-        BackgroundTransparency=1}, box)
-    local D = new("Frame", {Size=UDim2.new(0,0,1,0), BackgroundColor3=NEON,
-        BackgroundTransparency=trans, BorderSizePixel=0}, wrap)
+-- ---------- laço vermelho + azevinho (fica no meio do N) ----------
+local function buildLaco(parent)
+    local OX, OY = 538, 355                       -- canto do quadro do laço na foto
+    local g = new("Frame", {Name="Laco", AnchorPoint=Vector2.new(0.5, 0.5),
+        Position=UDim2.fromOffset(758, 575), Size=UDim2.fromOffset(440, 440),
+        BackgroundTransparency=1, ZIndex=6, Visible=false}, parent)
+    local esc = new("UIScale", {Scale=0.2}, g)
 
-    return {L=L, D=D, R=R, th=th}
+    local function fr(x, y, w, h, cor, z, rot, tr, r)
+        local f = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5),
+            Position=UDim2.fromOffset(x - OX, y - OY), Size=UDim2.fromOffset(w, h),
+            BackgroundColor3=cor, BackgroundTransparency=tr or 0, BorderSizePixel=0,
+            Rotation=rot or 0, ZIndex=z}, g)
+        if r then new("UICorner", {CornerRadius=UDim.new(r, 0)}, f) end
+        return f
+    end
+    local function bola(x, y, d, cor, z, tr) return fr(x, y, d, d, cor, z, 0, tr, 0.5) end
+    local function pil(x, y, w, h, cor, z, rot, tr) return fr(x, y, w, h, cor, z, rot, tr, 0.5) end
+
+    local function fita(x, y, len, th, rot, z0)   -- fita com contorno dourado e brilho
+        pil(x, y, len + 10, th + 10, PAL.ouro, z0, rot)
+        pil(x, y, len, th, PAL.fita, z0 + 1, rot)
+        local r = math.rad(rot)
+        pil(x + math.sin(r) * th * 0.22, y - math.cos(r) * th * 0.22, len * 0.78, th * 0.18,
+            Color3.fromRGB(255, 150, 70), z0 + 2, rot, 0.3)
+    end
+    local function folha(x, y, len, th, rot)
+        pil(x, y, len + 8, th + 8, PAL.folhab, 12, rot)
+        pil(x, y, len, th, PAL.folha, 13, rot)
+        pil(x, y, len * 0.78, 4, PAL.nervo, 14, rot, 0.2)
+        local r = math.rad(rot)
+        local c, s = math.cos(r), math.sin(r)
+        for _, k in ipairs({-0.34, -0.12, 0.12, 0.34}) do      -- pontas serrilhadas do azevinho
+            for _, lado in ipairs({-1, 1}) do
+                local lx, ly = k * len, lado * (th / 2)
+                local px, py = x + lx * c - ly * s, y + lx * s + ly * c
+                fr(px, py, 14, 14, PAL.folhab, 12, rot + 45)
+                fr(px, py, 10, 10, PAL.folha, 13, rot + 45)
+            end
+        end
+    end
+    local function baga(x, y, d)
+        bola(x, y, d + 6, PAL.bagad, 15)
+        bola(x, y, d, PAL.baga, 16)
+        bola(x - d * 0.24, y - d * 0.26, d * 0.26, PAL.pelo, 17, 0.15)
+    end
+
+    bola(757, 590, 150, Color3.fromRGB(60, 8, 0), 0, 0.8)  -- sombra do laço no N
+    fita(703, 655, 150, 52, 120, 1)               -- ponta esquerda pendurada
+    fita(801, 662, 165, 52, 62, 1)                -- ponta direita pendurada
+    fita(667, 562, 150, 78, -8, 4)                -- laço esquerdo
+    fita(852, 560, 150, 82, 10, 4)                -- laço direito
+    pil(667, 562, 100, 30, PAL.ouro, 7, -8)       -- vão dos laços
+    pil(667, 562, 92, 22, PAL.fitad, 8, -8)
+    pil(852, 560, 100, 32, PAL.ouro, 7, 10)
+    pil(852, 560, 92, 24, PAL.fitad, 8, 10)
+    pil(664, 538, 112, 8, Color3.fromRGB(255, 170, 90), 9, -8, 0.5)   -- brilho nas voltas
+    pil(856, 535, 112, 8, Color3.fromRGB(255, 170, 90), 9, 10, 0.5)
+    bola(757, 561, 76, PAL.ouro, 9)               -- nó
+    bola(757, 561, 64, PAL.fita, 10)
+    bola(749, 552, 18, PAL.luz, 11, 0.4)
+    folha(712, 468, 112, 54, 45)                  -- folhas de azevinho
+    folha(825, 493, 112, 54, -28)
+    bola(796, 570, 38, PAL.ouroB, 13)             -- bolinhas douradas
+    bola(752, 575, 32, Color3.fromRGB(200, 110, 25), 13)
+    baga(752, 511, 46)                            -- bolinhas vermelhas
+    baga(727, 541, 46)
+    baga(766, 543, 46)
+    cristal(g, UDim2.fromOffset(614 - OX, 546 - OY), 15, 0.35, 20)   -- cristalzinho no laço
+    return g, esc
+end
+
+-- ---------- gorro de Natal (igual ao da foto) ----------
+local function buildGorro(parent)
+    local HX0, HY0, HW, HH = 355, 140, 470, 440   -- quadro do gorro na foto
+    local rnd = Random.new(11)
+    local cont = new("Frame", {Name="Gorro", AnchorPoint=Vector2.new((600 - HX0) / HW, (380 - HY0) / HH),
+        Position=UDim2.fromOffset(600 + GORRO_X, 380 + GORRO_Y), Size=UDim2.fromOffset(HW, HH),
+        BackgroundTransparency=1, Rotation=GORRO_ROT, ZIndex=8, Visible=false}, parent)
+    new("UIScale", {Scale=GORRO_ESC}, cont)
+
+    local function fr(pai, x, y, w, h, cor, z, rot, tr, r)
+        local f = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5),
+            Position=UDim2.fromOffset(x - HX0, y - HY0), Size=UDim2.fromOffset(w, h),
+            BackgroundColor3=cor, BackgroundTransparency=tr or 0, BorderSizePixel=0,
+            Rotation=rot or 0, ZIndex=z}, pai)
+        if r then new("UICorner", {CornerRadius=UDim.new(r, 0)}, f) end
+        return f
+    end
+    local function B(pai, x, y, d, cor, z, tr) return fr(pai, x, y, d, d, cor, z, 0, tr, 0.5) end
+    local function Pl(pai, x, y, w, h, cor, z, rot, tr) return fr(pai, x, y, w, h, cor, z, rot, tr, 0.5) end
+    local function grupo(nome, z)
+        return new("Frame", {Name=nome, Size=UDim2.fromScale(1, 1), BackgroundTransparency=1, ZIndex=z}, cont)
+    end
+
+    ---------------- 0) AURA quente atrás do gorro ----------------
+    if AURA then
+        for _, a in ipairs({{560, 0.97}, {440, 0.955}, {330, 0.94}}) do
+            B(cont, 590, 300, a[1], NEON, 0, a[2])
+        end
+    end
+
+    ---------------- 1) CORPO vermelho de veludo ----------------
+    local pts = {
+        {400,326},{397,292},{408,256},{430,218},{461,186},{500,162},{548,148},
+        {600,144},{652,153},{700,172},{728,196},{760,225},{770,300},{690,345},
+        {600,395},{520,442},{468,452},{438,432},{420,388},{408,352},
+    }
+    local poly, n = {}, #pts
+    for i = 1, n do                              -- suaviza o contorno (Catmull-Rom)
+        local p0, p1, p2, p3 = pts[(i-2) % n + 1], pts[i], pts[i % n + 1], pts[(i+1) % n + 1]
+        for s = 0, 7 do
+            local t = s / 8
+            local t2, t3 = t * t, t * t * t
+            local q = {}
+            for c = 1, 2 do
+                q[c] = 0.5 * (2*p1[c] + (-p0[c] + p2[c]) * t + (2*p0[c] - 5*p1[c] + 4*p2[c] - p3[c]) * t2
+                    + (-p0[c] + 3*p1[c] - 3*p2[c] + p3[c]) * t3)
+            end
+            poly[#poly + 1] = q
+        end
+    end
+    local ymin, ymax = 1e9, -1e9
+    for _, p in ipairs(poly) do ymin = math.min(ymin, p[2]); ymax = math.max(ymax, p[2]) end
+
+    local function tom(u, v)                     -- cor em (u = esquerda->direita, v = cima->baixo)
+        local c = PAL.red:Lerp(PAL.redd, math.clamp(0.9 * v - 0.25 + 0.25 * u, 0, 0.75))
+        c = c:Lerp(PAL.org, 0.55 * math.exp(-(u / 0.07) ^ 2))
+        c = c:Lerp(PAL.org, 0.35 * math.exp(-(v / 0.06) ^ 2))
+        return c:Lerp(PAL.org, 0.28 * math.exp(-((u - 0.55) / 0.18) ^ 2) * math.max(0, 1 - v))
+    end
+    local US, STEP = {0, 0.03, 0.09, 0.18, 0.32, 0.5, 0.68, 0.84, 0.93, 1}, 8
+    local ys = ymin
+    while ys < ymax do
+        local yc, x0, x1 = ys + STEP / 2, 1e9, -1e9
+        for i = 1, #poly do
+            local a, b = poly[i], poly[i % #poly + 1]
+            if (a[2] <= yc) ~= (b[2] <= yc) then
+                local x = a[1] + (yc - a[2]) / (b[2] - a[2]) * (b[1] - a[1])
+                x0, x1 = math.min(x0, x), math.max(x1, x)
+            end
+        end
+        if x1 > x0 then
+            local v, ks = (yc - ymin) / (ymax - ymin), {}
+            for _, u in ipairs(US) do ks[#ks + 1] = ColorSequenceKeypoint.new(u, tom(u, v)) end
+            local row = fr(cont, (x0 + x1) / 2, yc, x1 - x0, STEP + 1, Color3.new(1, 1, 1), 1)
+            new("UIGradient", {Color=ColorSequence.new(ks)}, row)
+        end
+        ys = ys + STEP
+    end
+
+    -- riscos de luz e dobras do veludo (somem nas pontas)
+    local fade = NumberSequence.new({kp(0, 1), kp(0.5, 0), kp(1, 1)})
+    local function risco(x, y, w, h, cor, rot, tr)
+        new("UIGradient", {Transparency=fade}, Pl(cont, x, y, w, h, cor, 2, rot, tr))
+    end
+    risco(428, 252, 135, 7, PAL.luz, -61, 0.25)      -- borda esquerda
+    risco(606, 158, 190, 7, PAL.luz, 6, 0.3)         -- borda de cima
+    risco(418, 302, 70, 5, PAL.luz, -78, 0.35)
+    risco(474, 205, 90, 5, PAL.luz, -50, 0.5)
+    risco(545, 170, 90, 5, PAL.luz, -22, 0.5)
+    risco(520, 300, 170, 16, PAL.redd, -48, 0.45)    -- dobras escuras
+    risco(470, 360, 120, 12, PAL.redd, -70, 0.5)
+    risco(610, 232, 190, 14, PAL.redd, -30, 0.55)
+    risco(560, 255, 160, 8, PAL.org, -45, 0.65)      -- brilho do veludo nas dobras
+    risco(500, 290, 110, 7, PAL.org, -68, 0.6)
+    for _, d in ipairs({{470,215},{520,185},{438,300},{560,170},{640,170}}) do
+        B(cont, d[1], d[2], 5, PAL.luz, 2, 0.3)   -- pontinhos de brilho
+    end
+
+    -- floquinho no gorro
+    for a = 0, 120, 60 do fr(cont, 660, 200, 28, 3, PAL.pelo, 4, a, 0.05) end
+    B(cont, 660, 200, 6, PAL.pelo, 4)
+
+    ---------------- 2) FAIXA DE PELO (fofa) ----------------
+    local band = grupo("Pelo", 6)
+    local A, Cc, E = Vector2.new(490, 410), Vector2.new(640, 285), Vector2.new(762, 272)
+    local function esp(t) return 96 + 22 * math.sin(math.pi * t) end
+    local NB = 28
+    for i = 0, NB do                                              -- sombra por baixo
+        local t = i / NB
+        local p = bez(t, A, Cc, E)
+        B(band, p.X, p.Y + 8, esp(t) + 8, PAL.som2, 1)
+    end
+    for i = 0, NB do                                              -- corpo do pelo
+        local t = i / NB
+        local p = bez(t, A, Cc, E)
+        local c = B(band, p.X, p.Y, esp(t), PAL.pelo, 2)
+        new("UIGradient", {Rotation=90, Color=ColorSequence.new(PAL.pelo, PAL.som)}, c)
+    end
+    for i = 0, 40 do                                              -- fiapos redondos nas bordas
+        local t = i / 40
+        local p, tg = bez(t, A, Cc, E), dbez(t, A, Cc, E)
+        local nr = Vector2.new(-tg.Y, tg.X).Unit
+        local d = esp(t)
+        for _, lado in ipairs({-1, 1}) do
+            local off = d * 0.5 * (0.9 + rnd:NextNumber() * 0.12)
+            local dd = d * (0.14 + rnd:NextNumber() * 0.12)
+            B(band, p.X + nr.X * off * lado, p.Y + nr.Y * off * lado, dd,
+                (lado == -1) and PAL.pelo or PAL.som, 3)
+        end
+    end
+    for i = 0, 54 do                                              -- tufos pontudos para fora
+        local t = i / 54
+        local p, tg = bez(t, A, Cc, E), dbez(t, A, Cc, E)
+        local nr = Vector2.new(-tg.Y, tg.X).Unit
+        local d = esp(t)
+        for _, lado in ipairs({-1, 1}) do
+            local off = d * 0.5 + 2 + rnd:NextNumber(-4, 6)
+            local l = 16 + rnd:NextNumber() * 18
+            local cx = p.X + nr.X * lado * (off + l / 2 - 8)
+            local cy = p.Y + nr.Y * lado * (off + l / 2 - 8)
+            local ang = math.deg(math.atan2(nr.Y * lado, nr.X * lado)) + rnd:NextNumber(-25, 25)
+            Pl(band, cx, cy, l, 6, (lado == -1) and PAL.pelo or PAL.som, 3, ang, 0.08)
+        end
+    end
+    for i = 1, 44 do                                              -- fios de pelo por cima
+        local t = rnd:NextNumber()
+        local p, tg = bez(t, A, Cc, E), dbez(t, A, Cc, E)
+        local nr = Vector2.new(-tg.Y, tg.X).Unit
+        local off = (rnd:NextNumber() - 0.5) * esp(t) * 0.8
+        local ang = math.deg(math.atan2(tg.Y, tg.X)) + rnd:NextNumber(-22, 22)
+        Pl(band, p.X + nr.X * off, p.Y + nr.Y * off, 30 + rnd:NextNumber() * 18, 5, PAL.som2, 4, ang, 0.55)
+    end
+    cristal(band, UDim2.fromOffset(585 - HX0, 325 - HY0), 18, 0.3, 8)   -- cristalzinho no pelo
+
+    ---------------- 3) POMPOM (grupo separado para balançar) ----------------
+    local pom = grupo("Pompom", 9)
+    local ox, oy = 442, 495
+    B(pom, ox + 4, oy + 7, 166, PAL.som2, 1)
+    for a = 0, 17 do
+        local r = a * math.pi / 9
+        B(pom, ox + math.cos(r) * 56, oy + math.sin(r) * 56, 46 + rnd:NextNumber() * 8,
+            (math.sin(r) > 0.2) and PAL.som or PAL.pelo, 2)
+    end
+    for i = 1, 40 do                                              -- tufos em volta do pompom
+        local a = rnd:NextNumber() * math.pi * 2
+        local rr = 76 + rnd:NextNumber() * 8
+        local l = 16 + rnd:NextNumber() * 12
+        Pl(pom, ox + math.cos(a) * rr, oy + math.sin(a) * rr, l, 6,
+            (math.sin(a) > 0.2) and PAL.som or PAL.pelo, 2, math.deg(a), 0.1)
+    end
+    local m = B(pom, ox - 2, oy - 3, 132, PAL.pelo, 3)
+    new("UIGradient", {Rotation=60, Color=ColorSequence.new(PAL.pelo, PAL.som)}, m)
+    B(pom, ox + 14, oy + 16, 96, PAL.som2, 3, 0.55)               -- sombra lilás embaixo à direita
+    for a = 0, 9 do
+        local r = a * math.pi / 5 + 0.3
+        B(pom, ox - 2 + math.cos(r) * 48, oy - 3 + math.sin(r) * 48, 24 + rnd:NextNumber() * 8,
+            (math.sin(r) > 0.3) and PAL.som or PAL.pelo, 4)
+    end
+    B(pom, ox - 26, oy - 30, 50, Color3.new(1, 1, 1), 5, 0.12)   -- brilho em cima à esquerda
+
+    return cont, pom
+end
+
+-- ---------- neve: cristais + bolinhas + bokeh ----------
+local function neve(parent, vs, S)
+    local r = Random.new()
+    local pai = new("CanvasGroup", {Name="Neve", Size=UDim2.fromScale(1, 1),
+        BackgroundTransparency=1, ZIndex=2}, parent)
+    local function cair(f, x0, y0, v, dx)                 -- v = telas por segundo
+        tw(f, math.max(0.5, (1.1 - y0) / v), {Position=UDim2.fromScale(x0 + dx, 1.1)}, Enum.EasingStyle.Linear)
+    end
+    local function fx(x) return (vs.X / 2 + (x - 724) * S) / vs.X end   -- foto -> tela (fração)
+    local function fy(y) return (vs.Y / 2 + (y - 543) * S) / vs.Y end
+
+    -- bokeh (círculos fraquinhos ao fundo)
+    for _, b in ipairs({{185,610,64},{1305,862,64},{325,715,52},{1305,768,44},{130,350,22},
+                        {1137,263,24},{720,100,22},{1100,640,40}}) do
+        local f = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromScale(fx(b[1]), fy(b[2])),
+            Size=UDim2.fromOffset(b[3] * S, b[3] * S), BackgroundColor3=NEON,
+            BackgroundTransparency=0.94, BorderSizePixel=0}, pai)
+        new("UICorner", {CornerRadius=UDim.new(0.5, 0)}, f)
+    end
+
+    -- cristais nas posições da foto (x, y, tamanho, transparência)
+    for _, c in ipairs({
+        {315,222,68,0.25},{298,653,74,0.25},{1053,520,68,0.25},{998,270,46,0.3},
+        {885,98,30,0.3},{153,107,28,0.4},{397,166,26,0.55},{1127,733,42,0.3},
+        {530,694,30,0.35},{1156,237,22,0.6},{1166,157,18,0.55},{33,155,22,0.55},
+        {120,845,24,0.4},{179,528,18,0.4},{740,727,20,0.45},{45,940,22,0.6},
+        {468,992,18,0.5},{878,1034,22,0.45},{1167,998,26,0.5},{1030,708,16,0.4},
+        {1353,327,14,0.5},{1388,585,18,0.55},{439,620,16,0.6},
+    }) do
+        local x0, y0 = fx(c[1]), fy(c[2])
+        local g = cristal(pai, UDim2.fromScale(x0, y0), c[3] * S, c[4])
+        cair(g, x0, y0, r:NextNumber(0.13, 0.22), r:NextNumber(-0.02, 0.02))
+        tw(g, 3, {Rotation=(r:NextNumber(0, 1) > 0.5) and 40 or -40}, Enum.EasingStyle.Linear)
+    end
+    -- alguns cristais extras para encher as laterais da tela
+    for i = 1, math.max(4, math.floor(NEVE_QTD / 10)) do
+        local x0, y0 = r:NextNumber(0.02, 0.98), r:NextNumber(-0.05, 0.7)
+        local g = cristal(pai, UDim2.fromScale(x0, y0), r:NextNumber(9, 15), r:NextNumber(0.3, 0.55))
+        cair(g, x0, y0, r:NextNumber(0.15, 0.26), r:NextNumber(-0.04, 0.04))
+        tw(g, 3, {Rotation=(r:NextNumber(0, 1) > 0.5) and 90 or -90}, Enum.EasingStyle.Linear)
+    end
+    -- bolinhas finas (as maiores são mais suaves e rápidas = profundidade)
+    for i = 1, NEVE_QTD do
+        local d = r:NextNumber(1.6, 4.2)
+        local q = d / 4.2
+        local x0, y0 = r:NextNumber(0, 1), r:NextNumber(-0.1, 0.75)
+        local f = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromScale(x0, y0),
+            Size=UDim2.fromOffset(d, d), BackgroundColor3=Color3.fromRGB(235, 244, 255),
+            BackgroundTransparency=0.2 + 0.45 * q * q, BorderSizePixel=0}, pai)
+        new("UICorner", {CornerRadius=UDim.new(1, 0)}, f)
+        cair(f, x0, y0, 0.2 + 0.28 * q, r:NextNumber(-0.05, 0.02))
+    end
+    return pai
 end
 
 local function run()
@@ -83,96 +534,243 @@ local function run()
     local gui = new("ScreenGui", {Name="NERO_ABERTURA", ResetOnSpawn=false, IgnoreGuiInset=true,
         ZIndexBehavior=Enum.ZIndexBehavior.Sibling, DisplayOrder=1000}, parent)
 
+    local som
     local ok, err = pcall(function()
         local t0 = os.clock()
+        local vs = tela()
+        local S = math.min(vs.X / PW, vs.Y / PH) * TAMANHO
 
-        -- tela semitransparente
-        local fundo = new("Frame", {Name="Fundo", Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.new(0,0,0),
-            BackgroundTransparency=1, BorderSizePixel=0}, gui)
-        tw(fundo, 0.35, {BackgroundTransparency=FUNDO})
+        -- música da abertura
+        if MUSICA then
+            local okS, s = pcall(function()
+                return new("Sound", {Name="NERO_MUSICA", SoundId="rbxassetid://" .. tostring(MUSICA_ID),
+                    Volume=MUSICA_VOL, TimePosition=MUSICA_INI, Looped=false}, SoundService)
+            end)
+            if okS then
+                som = s
+                pcall(function() som:Play() end)
+                if MUSICA_FICA then pcall(function() som.Ended:Connect(function() som:Destroy() end) end) end
+            end
+        end
 
-        -- N no centro (camada de brilho + camada fina)
-        local logo = new("Frame", {Name="Logo", AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
-            Size=UDim2.fromOffset(W + 40, H + 40), BackgroundTransparency=1}, gui)
-        local glow = buildN(logo, ESPESSURA * 4, 0.86)
-        local main = buildN(logo, ESPESSURA, 0)
-        local camadas = {glow, main}
+        -- tela preta
+        local fundo = new("Frame", {Name="Fundo", Size=UDim2.fromScale(1, 1), BackgroundColor3=Color3.new(0, 0, 0),
+            BackgroundTransparency=1, BorderSizePixel=0, ZIndex=1}, gui)
+        tw(fundo, 0.25, {BackgroundTransparency=FUNDO})
 
-        -- texto no canto superior direito
-        local largura = #TEXTO * 8.5
+        -- neve (atrás de tudo)
+        local neveCG
+        if NEVE then neveCG = neve(gui, vs, S) end
+
+        -- cena (tudo desenhado nas coordenadas da foto e escalado para a tela)
+        local cena = new("CanvasGroup", {Name="Cena", AnchorPoint=Vector2.new(0.5, 0.5),
+            Position=UDim2.fromScale(0.5, 0.5), Size=UDim2.fromOffset(PW, PH),
+            BackgroundTransparency=1, ZIndex=3}, gui)
+        new("UIScale", {Scale=S}, cena)
+
+        -- aura quente atrás do N
+        if AURA then
+            for _, a in ipairs({{900, 0.975}, {680, 0.965}, {480, 0.95}}) do
+                local f = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromOffset(NCX, NCY),
+                    Size=UDim2.fromOffset(a[1], a[1]), BackgroundColor3=NEON, BackgroundTransparency=1,
+                    BorderSizePixel=0, ZIndex=1}, cena)
+                new("UICorner", {CornerRadius=UDim.new(0.5, 0)}, f)
+                tw(f, 0.7, {BackgroundTransparency=a[2]})
+            end
+        end
+
+        -- N grosso com neon
+        local logo = new("Frame", {Name="N", AnchorPoint=Vector2.new(0.5, 0.5),
+            Position=UDim2.fromOffset(NCX, NCY), Size=UDim2.fromOffset(NW, NH),
+            BackgroundTransparency=1, ZIndex=2}, cena)
+        local camadas, brilhos = {}, {}
+        for _, d in ipairs({
+            {e=64, cor=NEON, tr=0.975, z=1, brilho=true},
+            {e=46, cor=NEON, tr=0.95,  z=2, brilho=true},
+            {e=28, cor=NEON, tr=0.90,  z=3, brilho=true},
+            {e=13, cor=NEON, tr=0.78,  z=4, brilho=true},
+            {e=5,  cor=Color3.fromRGB(255, 170, 60), tr=0.45, z=5, brilho=true},
+            {e=0,  cor=Color3.fromRGB(255, 206, 112), tr=0, z=6},          -- borda dourada
+            {e=-3, cor=PAL.fio, tr=0.12, z=7},                             -- linha clara interna
+            {e=-6, cor=Color3.fromRGB(246, 104, 8), tr=0, z=8,             -- miolo laranja
+             grad=ColorSequence.new(Color3.fromRGB(255, 140, 32), Color3.fromRGB(236, 86, 0)),
+             shade=Color3.fromRGB(170, 44, 0)},
+        }) do
+            local c = buildN(logo, d.e, d.cor, d.tr, d.z, d.grad, d.shade)
+            camadas[#camadas + 1] = c
+            if d.brilho then brilhos[#brilhos + 1] = c end
+        end
+
+        -- laço + azevinho e gorro (começam escondidos)
+        local laco, lacoEsc
+        if LACO then laco, lacoEsc = buildLaco(cena) end
+        local gorro, pom
+        if GORRO then gorro, pom = buildGorro(cena) end
+
+        -- "Bem-vindo, apelido" + linha brilhante
+        local bv, lnGlow, lnMain, lnCore
+        if BEMVINDO then
+            local nome = nomeJogador()
+            local tam = BV_TAM
+            pcall(function()
+                local w = TextService:GetTextSize(TEXTO_BV .. " " .. nome, BV_TAM, FONTE_B,
+                    Vector2.new(4000, 300)).X
+                if w > 760 then tam = math.max(28, math.floor(BV_TAM * 760 / w)) end
+            end)
+            bv = new("TextLabel", {Name="BemVindo", AnchorPoint=Vector2.new(0.5, 0.5),
+                Position=UDim2.fromOffset(732, 858), Size=UDim2.fromOffset(1100, 100),
+                BackgroundTransparency=1, RichText=true,
+                Text=TEXTO_BV .. ' <font color="' .. hex(NEON) .. '">' .. escapar(nome) .. '</font>',
+                TextColor3=COR_TXT, Font=FONTE_B, TextSize=tam, TextTransparency=1,
+                TextXAlignment=Enum.TextXAlignment.Center, ZIndex=3}, cena)
+            local function linha(h, tr, cor, w, grad)
+                local f = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromOffset(725, 899),
+                    Size=UDim2.fromOffset(0, h), BackgroundColor3=cor, BackgroundTransparency=tr,
+                    BorderSizePixel=0, ZIndex=3}, cena)
+                new("UIGradient", {Transparency=grad}, f)
+                f:SetAttribute("w", w)
+                return f
+            end
+            local gGlow = NumberSequence.new({kp(0, 1), kp(0.5, 0), kp(1, 1)})
+            local gMain = NumberSequence.new({kp(0, 1), kp(0.2, 0.55), kp(0.5, 0), kp(0.8, 0.55), kp(1, 1)})
+            lnGlow = linha(18, 0.82, NEON, 740, gGlow)
+            lnMain = linha(4, 0, NEON, 740, gMain)
+            lnCore = linha(4, 0, Color3.fromRGB(255, 214, 150), 260, gMain)
+        end
+
+        -- status no canto superior direito (proporcional à tela)
+        local K    = math.max(0.62, vs.Y / PH) * ESC_STATUS
+        local tsz  = math.floor(23 * K + 0.5)
+        local largura, dw = #TEXTO * tsz * 0.55, tsz * 1.1
         pcall(function()
-            largura = TextService:GetTextSize(TEXTO, 15, FONTE, Vector2.new(1000, 100)).X + 2
+            largura = TextService:GetTextSize(TEXTO, tsz, FONTE_S, Vector2.new(1000, 100)).X + 2
+            dw = TextService:GetTextSize(" ...", tsz, FONTE_S, Vector2.new(1000, 100)).X + 4
         end)
-        local rowW = 16 + largura + 26
-        local caixa = new("Frame", {Name="Status", AnchorPoint=Vector2.new(1,0),
-            Position=UDim2.new(1, rowW + 30, 0, 22), Size=UDim2.fromOffset(rowW, 28),
-            BackgroundTransparency=1}, gui)
+        local dotD   = math.floor(18 * K + 0.5)
+        local gap    = math.floor(19 * K + 0.5)
+        local rowH   = math.floor(tsz * 1.35)
+        local rowW   = dotD + gap + largura + dw
+        local margem = math.floor(46 * K)
+        local topo   = math.floor(53 * K - rowH / 2)
+        local caixa = new("Frame", {Name="Status", AnchorPoint=Vector2.new(1, 0),
+            Position=UDim2.new(1, rowW + 60, 0, topo), Size=UDim2.fromOffset(rowW, rowH),
+            BackgroundTransparency=1, ZIndex=4}, gui)
 
-        local ponto = new("Frame", {Size=UDim2.fromOffset(6,6), Position=UDim2.fromOffset(0,8),
+        local halo = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromOffset(dotD / 2, rowH / 2),
+            Size=UDim2.fromOffset(dotD * 2.4, dotD * 2.4), BackgroundColor3=NEON,
+            BackgroundTransparency=0.86, BorderSizePixel=0}, caixa)
+        new("UICorner", {CornerRadius=UDim.new(1, 0)}, halo)
+        local ponto = new("Frame", {AnchorPoint=Vector2.new(0.5, 0.5), Position=UDim2.fromOffset(dotD / 2, rowH / 2),
+            Size=UDim2.fromOffset(dotD, dotD), BackgroundColor3=NEON, BorderSizePixel=0}, caixa)
+        new("UICorner", {CornerRadius=UDim.new(1, 0)}, ponto)
+        loop(ponto, 0.5, {BackgroundTransparency=0.55})
+        loop(halo, 0.5, {BackgroundTransparency=0.95})
+
+        new("TextLabel", {Size=UDim2.fromOffset(largura, rowH), Position=UDim2.fromOffset(dotD + gap, 0),
+            BackgroundTransparency=1, Text=TEXTO, TextColor3=COR_TXT, Font=FONTE_S, TextSize=tsz,
+            TextXAlignment=Enum.TextXAlignment.Left, TextYAlignment=Enum.TextYAlignment.Center}, caixa)
+        local pontos = new("TextLabel", {Size=UDim2.fromOffset(dw + 10, rowH),
+            Position=UDim2.fromOffset(dotD + gap + largura - 2, 0),
+            BackgroundTransparency=1, Text=" .", TextColor3=COR_TXT, Font=FONTE_S, TextSize=tsz,
+            TextXAlignment=Enum.TextXAlignment.Left, TextYAlignment=Enum.TextYAlignment.Center}, caixa)
+
+        -- linha laranja embaixo do status (some nas pontas, brilha no meio)
+        local gS = NumberSequence.new({kp(0, 1), kp(0.2, 0.5), kp(0.5, 0), kp(0.8, 0.5), kp(1, 1)})
+        local ly = math.floor(rowH / 2 + 30 * K)
+        local lx, lw = math.floor(-6 * K), rowW + math.floor(26 * K)
+        local sGl = new("Frame", {Position=UDim2.fromOffset(lx, ly - 3), Size=UDim2.fromOffset(lw, 7),
+            BackgroundColor3=NEON, BackgroundTransparency=0.6, BorderSizePixel=0}, caixa)
+        new("UIGradient", {Transparency=gS}, sGl)
+        local sLn = new("Frame", {Position=UDim2.fromOffset(lx, ly - 1), Size=UDim2.fromOffset(lw, 2),
             BackgroundColor3=NEON, BorderSizePixel=0}, caixa)
-        new("UICorner", {CornerRadius=UDim.new(1,0)}, ponto)
-        loop(ponto, 0.5, {BackgroundTransparency=0.8})
+        new("UIGradient", {Transparency=gS}, sLn)
 
-        new("TextLabel", {Size=UDim2.fromOffset(largura, 22), Position=UDim2.fromOffset(16,0),
-            BackgroundTransparency=1, Text=TEXTO, TextColor3=COR_TXT, Font=FONTE, TextSize=15,
-            TextXAlignment=Enum.TextXAlignment.Left}, caixa)
-        local pontos = new("TextLabel", {Size=UDim2.fromOffset(26, 22), Position=UDim2.fromOffset(16 + largura, 0),
-            BackgroundTransparency=1, Text=".", TextColor3=NEON, Font=FONTE, TextSize=15,
-            TextXAlignment=Enum.TextXAlignment.Left}, caixa)
+        tw(caixa, 0.4, {Position=UDim2.new(1, -margem, 0, topo)}, Enum.EasingStyle.Back)
 
-        -- linha fina embaixo com brilho passando
-        local linha = new("Frame", {Position=UDim2.fromOffset(0,26), Size=UDim2.fromOffset(rowW,1),
-            BackgroundColor3=NEON, BackgroundTransparency=0.8, BorderSizePixel=0, ClipsDescendants=true}, caixa)
-        local brilho = new("Frame", {Size=UDim2.fromOffset(44,1), Position=UDim2.fromOffset(-44,0),
-            BackgroundColor3=NEON, BorderSizePixel=0}, linha)
-        new("UIGradient", {Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),
-            NumberSequenceKeypoint.new(0.5,0), NumberSequenceKeypoint.new(1,1)})}, brilho)
-        TS:Create(brilho, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1),
-            {Position=UDim2.fromOffset(rowW,0)}):Play()
-
-        tw(caixa, 0.5, {Position=UDim2.new(1, -24, 0, 22)}, Enum.EasingStyle.Back)
-
-        -- pontinhos: .  ..  ...
+        -- pontinhos:  .   ..   ...
         local rodando = true
         task.spawn(function()
-            local seq, i = {".", "..", "..."}, 0
+            local seq, i = {" .", " ..", " ..."}, 0
             while rodando and gui.Parent do
                 i = i % 3 + 1
                 pontos.Text = seq[i]
-                task.wait(0.35)
+                task.wait(0.3)
             end
         end)
 
         -- desenha o N (sobe, desce na diagonal, sobe)
         local function crescer(nome, dur)
             for _, n in ipairs(camadas) do
-                local alvo = (nome == "D") and UDim2.new(1,0,1,0) or UDim2.fromOffset(n.th, H)
+                local alvo = (nome == "D") and UDim2.new(1, 0, 1, 0) or n.alvo
                 tw(n[nome], dur, {Size=alvo}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
             end
             task.wait(dur)
         end
-        task.wait(0.3)
-        crescer("L", 0.4)
-        crescer("D", 0.5)
-        crescer("R", 0.4)
+        task.wait(0.1)
+        crescer("L", 0.25)
+        crescer("D", 0.3)
+        crescer("R", 0.25)
 
-        -- brilho respirando
-        for _, nome in ipairs({"L","D","R"}) do
-            loop(glow[nome], 0.9, {BackgroundTransparency=0.6})
+        -- brilho do N respirando
+        for _, c in ipairs(brilhos) do
+            for _, nome in ipairs({"L", "D", "R"}) do
+                loop(c[nome], 0.9, {BackgroundTransparency=math.max(0, c.tr - 0.18)})
+            end
+        end
+
+        -- laço aparece com um "pop"
+        if laco then
+            laco.Visible = true
+            tw(lacoEsc, 0.45, {Scale=1}, Enum.EasingStyle.Back)
+        end
+
+        -- gorro cai no N (quica) e depois balança de leve
+        if gorro then
+            task.spawn(function()
+                local gx, gy = gorro.Position.X.Offset, gorro.Position.Y.Offset
+                gorro.Position = UDim2.fromOffset(gx - 20, gy - 110)
+                gorro.Rotation = GORRO_ROT - 30
+                gorro.Visible = true
+                tw(gorro, 0.6, {Position=UDim2.fromOffset(gx, gy), Rotation=GORRO_ROT}, Enum.EasingStyle.Bounce)
+                task.wait(0.7)
+                if gui.Parent then
+                    loop(gorro, 1.2, {Rotation=GORRO_ROT + 3})
+                    loop(pom, 0.7, {Position=UDim2.fromOffset(2, 4)})
+                end
+            end)
+        end
+
+        -- boas-vindas sobem suavemente e a linha se abre
+        if bv then
+            task.spawn(function()
+                task.wait(0.15)
+                if gui.Parent then
+                    tw(bv, 0.5, {TextTransparency=0, Position=UDim2.fromOffset(732, 840)})
+                    for _, ln in ipairs({lnGlow, lnMain, lnCore}) do
+                        tw(ln, 0.7, {Size=UDim2.fromOffset(ln:GetAttribute("w"), ln.Size.Y.Offset)})
+                    end
+                end
+            end)
         end
 
         -- espera o resto do tempo
         local resto = DURACAO - (os.clock() - t0) - 0.8
         if resto > 0 then task.wait(resto) end
         rodando = false
-        pontos.Text = "..."
+        pontos.Text = " ..."
 
         -- clarão final e saída suave
-        for _, nome in ipairs({"L","D","R"}) do
-            tw(glow[nome], 0.2, {BackgroundTransparency=0.35})
+        for _, c in ipairs(brilhos) do
+            for _, nome in ipairs({"L", "D", "R"}) do
+                tw(c[nome], 0.2, {BackgroundTransparency=math.max(0.25, c.tr - 0.4)})
+            end
         end
         task.wait(0.25)
-        for _, d in ipairs(gui:GetDescendants()) do
+        if som and not MUSICA_FICA then tw(som, 0.55, {Volume=0}) end   -- música some junto
+        tw(fundo, 0.5, {BackgroundTransparency=1})
+        tw(cena, 0.5, {GroupTransparency=1})
+        if neveCG then tw(neveCG, 0.5, {GroupTransparency=1}) end
+        for _, d in ipairs(caixa:GetDescendants()) do
             if d:IsA("TextLabel") then
                 tw(d, 0.5, {TextTransparency=1})
             elseif d:IsA("Frame") then
@@ -183,12 +781,14 @@ local function run()
     end)
 
     if not ok then warn("[NERO abertura] " .. tostring(err)) end
+    if som and not MUSICA_FICA then pcall(function() som:Destroy() end) end
     gui:Destroy()
 end
 
 if AGUARDAR then run() else task.spawn(run) end
 end
 --==================== FIM DA ABERTURA ====================
+
 
 -- ==========================================================
 -- NERO FE v20.0 [PREMIUM OMNI EDITION]
@@ -310,41 +910,9 @@ local function PremiumNotify(title, desc)
     end)
 end
 
--- ==================== CHUVA DE CONFETES ====================
+-- ==================== CONFETES (DESATIVADO) ====================
 local function DispararConfetes(alvoGui)
-    task.spawn(function()
-        local confGui = Instance.new("ScreenGui")
-        confGui.Name = "NeroConfetti"
-        confGui.Parent = alvoGui.Parent
-        
-        local cores = {
-            Color3.fromRGB(255, 126, 95), Color3.fromRGB(255, 185, 70), 
-            Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 50, 255), 
-            Color3.fromRGB(50, 255, 150)
-        }
-        
-        for i = 1, 120 do
-            local confete = Instance.new("Frame")
-            confete.Size = UDim2.new(0, math.random(6, 12), 0, math.random(10, 20))
-            confete.Position = UDim2.new(math.random(0, 100) / 100, 0, -0.1, 0)
-            confete.BackgroundColor3 = cores[math.random(1, #cores)]
-            confete.Rotation = math.random(0, 360)
-            confete.BorderSizePixel = 0
-            confete.Parent = confGui
-            
-            local tempo = math.random(25, 45) / 10
-            local rotacaoFinal = confete.Rotation + math.random(-720, 720)
-            
-            local tween = TS:Create(confete, TweenInfo.new(tempo, Enum.EasingStyle.Linear), {
-                Position = UDim2.new(confete.Position.X.Scale, math.random(-50, 50), 1.2, 0),
-                Rotation = rotacaoFinal
-            })
-            tween:Play()
-            tween.Completed:Connect(function() confete:Destroy() end)
-            task.wait(0.01)
-        end
-        game.Debris:AddItem(confGui, 6)
-    end)
+    -- vazio de propósito: não mostra nada
 end
 
 local function getSafeParent()
@@ -363,7 +931,7 @@ Gui.Name = "NERO_HTML"
 Gui.ResetOnSpawn = false
 Gui.Parent = targetParent
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-Gui.IgnoreGuiInset = true 
+Gui.IgnoreGuiInset = true
 
 -- ===== TAMANHO EXATO SOLICITADO: 480x360 E CENTRALIZADO =====
 local Main = Instance.new("Frame")
