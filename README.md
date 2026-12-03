@@ -8532,26 +8532,7 @@ task.spawn(function()
 	local container = tabContainers[1]
 
 	-- ---------- posição do toggle ----------
-	-- Antes ficava em Y = 388 (o dobro da distância normal).
-	-- Agora o espaço entre o último toggle e o novo é a METADE do que era.
-	local Y_ANTIGO = 388
-	local function calcularY()
-		local fundo
-		for _, c in ipairs(container:GetChildren()) do
-			if c:IsA("GuiObject") and c.Position.Y.Scale == 0 and c.Size.Y.Scale == 0 then
-				local base = c.Position.Y.Offset + c.Size.Y.Offset
-				if base < Y_ANTIGO and (not fundo or base > fundo) then
-					fundo = base
-				end
-			end
-		end
-		if not fundo then
-			return Y_ANTIGO
-		end
-		return math.floor(fundo + (Y_ANTIGO - fundo) / 2 + 0.5)
-	end
-
-	local Y = calcularY() -- calculado ANTES de criar o toggle novo
+	local Y = 386
 
 	local NovoTog, NovoKnob, NovoBtn =
 		createToggle("ITENS " .. MULT .. "X FORTES", container, Y)
