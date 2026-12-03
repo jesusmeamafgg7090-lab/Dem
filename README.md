@@ -8512,37 +8512,72 @@ task.spawn(function()
     print("[ShaderZone V4.3] Aba 13 carregada perfeitamente!")
 end)
 --========== FIM DA ABA 13 ==============--
-
--- ===== MÓDULO: ITENS 6X MAIS FORTES (qualquer Tool que você pegar) =====
--- Tudo roda dentro de uma função própria: não gasta locais do script mãe
--- e, se der erro aqui, só este módulo falha (o resto do script mãe continua).
+ 
+-- ===== MÓDULO: ITENS 20X MAIS FORTES (qualquer Tool que você pegar) =====
+-- Roda dentro de uma função própria: não gasta locais do script mãe
+-- e, se der erro aqui, só este módulo falha.
 task.spawn(function()
-	local NovoTog, NovoKnob, NovoBtn = createToggle("ITENS 6X FORTES", tabContainers[1], 364)
-	updateToggle(NovoTog, NovoKnob, false)
-
 	local Players = game:GetService("Players")
 	local player = Players.LocalPlayer
 
-	local MULT = 6            -- multiplicador de dano/força
+	local MULT = 20           -- multiplicador de dano/força
 	local TAMANHO_CABO = 5    -- aumenta a área de acerto do item (1 = não mexe no tamanho)
+	local ESPACO = 8          -- espaço entre este toggle e o de cima (aumenta se ficar colado)
+	local Y_PADRAO = 388      -- só usado se não achar nenhum toggle no container
 
-	-- valores com esses nomes dentro do item serão multiplicados
+	local container = tabContainers[1]
+
+	-- ---------- posição: sempre logo abaixo do último toggle ----------
+	local function proximoY()
+		local fim, altura = 0, 0
+		for _, g in ipairs(container:GetChildren()) do
+			if g:IsA("GuiObject") then
+				local h = g.Size.Y.Offset
+				if h <= 0 then h = g.AbsoluteSize.Y end
+				local f = g.Position.Y.Offset + h
+				if f > fim then
+					fim, altura = f, h
+				end
+			end
+		end
+		if fim < 100 then
+			return Y_PADRAO, 56
+		end
+		return fim + ESPACO, altura
+	end
+
+	local Y, altura = proximoY()
+
+	-- garante que dá pra rolar até o novo toggle
+	pcall(function()
+		if container:IsA("ScrollingFrame") and container.AutomaticCanvasSize == Enum.AutomaticSize.None then
+			local precisa = Y + altura + 20
+			if container.CanvasSize.Y.Offset < precisa then
+				container.CanvasSize = UDim2.new(container.CanvasSize.X.Scale, container.CanvasSize.X.Offset, 0, precisa)
+			end
+		end
+	end)
+
+	local NovoTog, NovoKnob, NovoBtn = createToggle("ITENS " .. MULT .. "X FORTES", container, Y)
+	updateToggle(NovoTog, NovoKnob, false)
+
+	-- ---------- nomes que serão multiplicados / ignorados ----------
 	local PALAVRAS = {
-		"damage", "dano", "power", "poder", "force", "forca", "força",
-		"strength", "knockback", "hit", "atk", "attack",
+		"damage", "dano", "dmg", "power", "poder", "force", "forca", "força",
+		"strength", "knockback", "hit", "atk", "attack", "hurt", "reach", "alcance", "range",
 	}
-
-	local ativo = false
-	local conexoes = {}
-
-	-- controle pra não multiplicar 2x e pra poder restaurar depois
-	local feito = setmetatable({}, { __mode = "k" })
-	local origValores = setmetatable({}, { __mode = "k" }) -- [Number/IntValue] = valor original
-	local origAttrs = setmetatable({}, { __mode = "k" })   -- [Instance] = { nome = valor original }
-	local origCabos = setmetatable({}, { __mode = "k" })   -- [Handle] = { Size, Massless }
+	-- tempos NÃO podem ser multiplicados (deixaria o item 20x mais lento)
+	local IGNORAR = {
+		"cooldown", "delay", "wait", "debounce", "time", "tempo", "duration", "interval", "rate", "speed",
+	}
 
 	local function combina(nome)
 		nome = nome:lower()
+		for _, p in ipairs(IGNORAR) do
+			if nome:find(p, 1, true) then
+				return false
+			end
+		end
 		for _, p in ipairs(PALAVRAS) do
 			if nome:find(p, 1, true) then
 				return true
@@ -8551,14 +8586,57 @@ task.spawn(function()
 		return false
 	end
 
-	local function atributos(obj)
+	local ativo = false
+	local conexoes = {}
+
+	-- controle pra não multiplicar 2x e pra poder restaurar depois
+	local feito = setmetatable({}, { __mode = "k" })
+	local origValores = setmetatable({}, { __mode = "k" })  -- [Number/IntValue] = valor base
+	local ultimoValor = setmetatable({}, { __mode = "k" })  -- [Number/IntValue] = último valor que EU coloquei
+	local origAttrs = setmetatable({}, { __mode = "k" })    -- [Instance] = { nome = valor base }
+	local ultimoAttr = setmetatable({}, { __mode = "k" })   -- [Instance] = { nome = último valor que EU coloquei }
+	local origCabos = setmetatable({}, { __mode = "k" })    -- [Handle] = { Size, Massless }
+
+	-- Se o jogo mexer no valor de novo (reset, upgrade), multiplica em cima do novo valor.
+	local function aplicarValor(obj)
+		if origValores[obj] ~= nil then return end
+		local base = obj.Value
+		origValores[obj] = base
+		ultimoValor[obj] = base * MULT
+		obj.Value = base * MULT
+		table.insert(conexoes, obj.Changed:Connect(function(novo)
+			if not ativo or novo == ultimoValor[obj] then return end
+			origValores[obj] = novo
+			ultimoValor[obj] = novo * MULT
+			obj.Value = novo * MULT
+		end))
+	end
+
+	local function aplicarAttr(obj, nome)
+		origAttrs[obj] = origAttrs[obj] or {}
+		ultimoAttr[obj] = ultimoAttr[obj] or {}
+		if origAttrs[obj][nome] ~= nil then return end
+		local base = obj:GetAttribute(nome)
+		origAttrs[obj][nome] = base
+		ultimoAttr[obj][nome] = base * MULT
+		obj:SetAttribute(nome, base * MULT)
+		table.insert(conexoes, obj:GetAttributeChangedSignal(nome):Connect(function()
+			if not ativo then return end
+			local novo = obj:GetAttribute(nome)
+			if typeof(novo) ~= "number" or novo == ultimoAttr[obj][nome] then return end
+			origAttrs[obj][nome] = novo
+			ultimoAttr[obj][nome] = novo * MULT
+			obj:SetAttribute(nome, novo * MULT)
+		end))
+	end
+
+	local function varrer(obj)
+		if (obj:IsA("NumberValue") or obj:IsA("IntValue")) and combina(obj.Name) then
+			aplicarValor(obj)
+		end
 		for nome, valor in pairs(obj:GetAttributes()) do
 			if typeof(valor) == "number" and combina(nome) then
-				origAttrs[obj] = origAttrs[obj] or {}
-				if origAttrs[obj][nome] == nil then
-					origAttrs[obj][nome] = valor
-				end
-				obj:SetAttribute(nome, valor * MULT)
+				aplicarAttr(obj, nome)
 			end
 		end
 	end
@@ -8567,15 +8645,17 @@ task.spawn(function()
 		if feito[tool] then return end
 		feito[tool] = true
 
-		-- NumberValue / IntValue (Damage, Power, etc.)
+		varrer(tool)
 		for _, obj in ipairs(tool:GetDescendants()) do
-			if (obj:IsA("NumberValue") or obj:IsA("IntValue")) and combina(obj.Name) then
-				origValores[obj] = obj.Value
-				obj.Value = obj.Value * MULT
-			end
-			atributos(obj)
+			varrer(obj)
 		end
-		atributos(tool)
+
+		-- valores criados depois dentro do item também entram
+		table.insert(conexoes, tool.DescendantAdded:Connect(function(obj)
+			if ativo then
+				varrer(obj)
+			end
+		end))
 
 		-- área de acerto maior
 		local handle = tool:FindFirstChild("Handle")
@@ -8602,18 +8682,20 @@ task.spawn(function()
 			end)
 		end
 		table.clear(origValores)
+		table.clear(ultimoValor)
 		table.clear(origAttrs)
+		table.clear(ultimoAttr)
 		table.clear(origCabos)
 		table.clear(feito)
 	end
 
-	local function monitorar(container)
-		for _, v in ipairs(container:GetChildren()) do
+	local function monitorar(cont)
+		for _, v in ipairs(cont:GetChildren()) do
 			if v:IsA("Tool") then
 				fortalecer(v)
 			end
 		end
-		table.insert(conexoes, container.ChildAdded:Connect(function(v)
+		table.insert(conexoes, cont.ChildAdded:Connect(function(v)
 			if ativo and v:IsA("Tool") then
 				task.wait()
 				if ativo then
@@ -8672,4 +8754,3 @@ task.spawn(function()
 		end)
 	end
 end)
-
