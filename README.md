@@ -8532,7 +8532,7 @@ task.spawn(function()
 	local container = tabContainers[1]
 
 	-- ---------- posição do toggle ----------
-	local Y = 386
+	local Y = 384
 
 	local NovoTog, NovoKnob, NovoBtn =
 		createToggle("ITENS " .. MULT .. "X FORTES", container, Y)
