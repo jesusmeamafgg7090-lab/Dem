@@ -8512,7 +8512,7 @@ task.spawn(function()
     print("[ShaderZone V4.3] Aba 13 carregada perfeitamente!")
 end)
 --========== FIM DA ABA 13 ==============--
- 
+
 -- ===== MÓDULO: ITENS 20X MAIS FORTES (qualquer Tool que você pegar) =====
 -- Roda dentro de uma função própria: não gasta locais do script mãe
 -- e, se der erro aqui, só este módulo falha.
@@ -8522,44 +8522,17 @@ task.spawn(function()
 
 	local MULT = 20           -- multiplicador de dano/força
 	local TAMANHO_CABO = 5    -- aumenta a área de acerto do item (1 = não mexe no tamanho)
-	local ESPACO = 8          -- espaço entre este toggle e o de cima (aumenta se ficar colado)
-	local Y_PADRAO = 388      -- só usado se não achar nenhum toggle no container
 
 	local container = tabContainers[1]
 
-	-- ---------- posição: sempre logo abaixo do último toggle ----------
-	local function proximoY()
-		local fim, altura = 0, 0
-		for _, g in ipairs(container:GetChildren()) do
-			if g:IsA("GuiObject") then
-				local h = g.Size.Y.Offset
-				if h <= 0 then h = g.AbsoluteSize.Y end
-				local f = g.Position.Y.Offset + h
-				if f > fim then
-					fim, altura = f, h
-				end
-			end
-		end
-		if fim < 100 then
-			return Y_PADRAO, 56
-		end
-		return fim + ESPACO, altura
-	end
+	local Y = 388 -- posição do toggle (corrigida pra não ficar sobreposto)
 
-	local Y, altura = proximoY()
+	local NovoTog, NovoKnob, NovoBtn =
+		createToggle("ITENS " .. MULT .. "X FORTES", container, Y)
 
-	-- garante que dá pra rolar até o novo toggle
-	pcall(function()
-		if container:IsA("ScrollingFrame") and container.AutomaticCanvasSize == Enum.AutomaticSize.None then
-			local precisa = Y + altura + 20
-			if container.CanvasSize.Y.Offset < precisa then
-				container.CanvasSize = UDim2.new(container.CanvasSize.X.Scale, container.CanvasSize.X.Offset, 0, precisa)
-			end
-		end
-	end)
-
-	local NovoTog, NovoKnob, NovoBtn = createToggle("ITENS " .. MULT .. "X FORTES", container, Y)
 	updateToggle(NovoTog, NovoKnob, false)
+
+	container.CanvasSize = UDim2.new(0, 0, 0, 442) -- aumenta a rolagem pra caber o toggle novo
 
 	-- ---------- nomes que serão multiplicados / ignorados ----------
 	local PALAVRAS = {
