@@ -788,7 +788,7 @@ end
 if AGUARDAR then run() else task.spawn(run) end
 end
 --==================== FIM DA ABERTURA ====================
-
+   
 -- ==========================================================
 -- NERO FE v20.0 [PREMIUM OMNI EDITION]
 -- Logica Avançada, Adaptador de Jogos Dinâmico e Interface Premium
@@ -1079,19 +1079,22 @@ end)
 -- Usa direto as abas (tabs / tabContainers / TabFrame) do script,
 -- sem procurar nada na tela e sem nenhum "return" que pare o script.
 -- Fica filha do Main: some no Minimizar e volta quando abrir.
+-- Acha tanto ABAS quanto TOGGLES (pelo nome do toggle ou da descrição).
 -- ==========================================================
 do
     -- >>> AJUSTES: mexa só aqui <<<
-    local LUPA_X         = 0.647  -- posição horizontal da lupa (0 = esquerda do Main, 1 = direita)
-    local LUPA_Y         = 0.030  -- posição vertical da lupa (0 = topo do Main)
-    local LUPA_PX        = 12     -- tamanho da lupa em pixels
-    local CAIXA_X        = 0.325  -- onde a caixa de texto começa (lado esquerdo)
-    local CAIXA_L        = 0.300  -- largura da caixa (fração do Main)
-    local CAIXA_ALTURA   = 15     -- altura da caixa em pixels
-    local PLACEHOLDER    = "Pesquisar..."
-    local TEXTO_ALINHAR  = "centro" -- onde o texto fica na caixa: "esquerda", "centro" ou "direita"
-    local BUSCA_ANIMADA  = true   -- true = ao digitar, um "dedo" rola as abas e toca na aba certa
-    local ESPERA_DIGITAR = 0.6    -- segundos de pausa depois de digitar antes de buscar
+    local LUPA_X            = 0.647  -- posição horizontal da lupa (0 = esquerda do Main, 1 = direita)
+    local LUPA_Y            = 0.030  -- posição vertical da lupa (0 = topo do Main)
+    local LUPA_PX           = 12     -- tamanho da lupa em pixels
+    local CAIXA_CENTRALIZAR = true   -- true = a caixa fica no MEIO EXATO entre o canto esquerdo do Main e a lupa (ignora o CAIXA_X)
+    local CAIXA_X           = 0.325  -- só vale se CAIXA_CENTRALIZAR = false: onde a caixa começa (lado esquerdo)
+    local CAIXA_L           = 0.300  -- largura da caixa (fração do Main)
+    local CAIXA_ALTURA      = 15     -- altura da caixa em pixels
+    local PLACEHOLDER       = "Pesquisar..."
+    local TEXTO_ALINHAR     = "centro" -- onde o texto fica dentro da caixa: "esquerda", "centro" ou "direita"
+    local BUSCA_ANIMADA     = true   -- true = ao digitar, um "dedo" rola e toca na aba certa; false = só troca a aba, sem dedo
+    local MOSTRAR_TOGGLE    = true   -- true = depois da aba, o dedo também vai até o toggle e pisca ele (só mostra, NÃO liga)
+    local ESPERA_DIGITAR    = 0.6    -- segundos de pausa depois de digitar antes de buscar
 
     local Debris  = game:GetService("Debris")
     local LARANJA = C.primary
@@ -1150,10 +1153,16 @@ do
     Instance.new("UICorner", Furo).CornerRadius = UDim.new(1, 0)
 
     -- ---------- CAIXA DE TEXTO ----------
+    -- o meio entre o canto esquerdo do Main (0) e a lupa (LUPA_X) é LUPA_X / 2
+    local caixaX = CAIXA_X
+    if CAIXA_CENTRALIZAR then
+        caixaX = LUPA_X / 2 - CAIXA_L / 2
+    end
+
     local Caixa = Instance.new("TextBox")
     Caixa.Name = "CaixaPesquisa"
     Caixa.AnchorPoint = Vector2.new(0, 0.5)
-    Caixa.Position = UDim2.new(CAIXA_X, 0, LUPA_Y, 0)
+    Caixa.Position = UDim2.new(caixaX, 0, LUPA_Y, 0)
     Caixa.Size = UDim2.new(CAIXA_L, 0, 0, CAIXA_ALTURA)
     Caixa.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
     Caixa.BorderSizePixel = 0
@@ -1195,46 +1204,57 @@ do
         u = {"ú", "ù", "û", "ü", "Ú", "Ù", "Û", "Ü"},
         c = {"ç", "Ç"},
     }
+    local ACENTOS = {} -- "á" -> "a", "Ç" -> "c" ...
+    for letra, lista in pairs(MAPA_ACENTOS) do
+        for _, ch in ipairs(lista) do ACENTOS[ch] = letra end
+    end
 
     -- minúsculo, sem acento e sem espaços nas pontas ("CRÉDITOS" vira "creditos")
     local function normalizar(t)
         t = tostring(t or "")
-        for letra, lista in pairs(MAPA_ACENTOS) do
-            for _, ch in ipairs(lista) do
-                t = t:gsub(ch, letra)
-            end
-        end
+        t = t:gsub("[\194-\244][\128-\191]*", ACENTOS)
         t = t:lower()
         t = t:gsub("^%s+", "")
         t = t:gsub("%s+$", "")
         return t
     end
 
-    -- devolve o número da aba que tem o termo (e se ela já está aberta)
-    local function buscar(termo)
-        local primeira
-        for i, btn in ipairs(tabs) do
-            local cont = tabContainers[i]
-            local achou = normalizar(btn.Text):find(termo, 1, true) ~= nil
-            if not achou and cont then
-                for _, d in ipairs(cont:GetDescendants()) do
-                    if d:IsA("TextLabel") or d:IsA("TextButton") then
-                        if normalizar(d.Text):find(termo, 1, true) then
-                            achou = true
-                            break
-                        end
-                    end
-                end
-            end
-            if achou then
-                if cont and cont.Visible then return i, true end -- já está na aba certa
-                primeira = primeira or i
-            end
-        end
-        return primeira, false
+    -- nota do quanto o texto combina com o termo: 3 = igual, 2 = começa com, 1 = contém, 0 = não tem
+    local function pontuar(texto, termo)
+        local t = normalizar(texto)
+        if t == termo then return 3 end
+        if t:sub(1, #termo) == termo then return 2 end
+        if t:find(termo, 1, true) then return 1 end
+        return 0
     end
 
-    -- ---------- "dedo" que toca nas abas ----------
+    -- devolve: número da aba, se ela já está aberta, e o texto (toggle) achado dentro dela (ou nil)
+    local function buscar(termo)
+        local melhorI, melhorEl, melhorNota = nil, nil, 0
+        for i, btn in ipairs(tabs) do
+            local cont = tabContainers[i]
+            local notaAba = pontuar(btn.Text, termo)
+            local notaEl, el = 0, nil
+            for _, d in ipairs(cont:GetDescendants()) do
+                if d:IsA("TextLabel") or d:IsA("TextButton") then
+                    local n = pontuar(d.Text, termo)
+                    if n > notaEl then notaEl, el = n, d end -- empate: fica o primeiro
+                end
+            end
+            local nota, alvo = notaAba, nil
+            if notaEl > 0 and notaEl >= notaAba then nota, alvo = notaEl, el end
+            if nota > 0 then
+                -- vence a maior nota; empate: a aba que já está aberta, depois a mais acima da lista
+                if nota > melhorNota or (nota == melhorNota and cont.Visible) then
+                    melhorI, melhorEl, melhorNota = i, alvo, nota
+                end
+            end
+        end
+        if not melhorI then return nil, false, nil end
+        return melhorI, tabContainers[melhorI].Visible, melhorEl
+    end
+
+    -- ---------- "dedo" que toca nas abas e nos toggles ----------
     local Dedo = Instance.new("Frame")
     Dedo.Name = "DedoBusca"
     Dedo.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1253,11 +1273,21 @@ do
     DedoBorda.Transparency = 1
     DedoBorda.Parent = Dedo
 
+    local destaque -- a moldura laranja que pisca no toggle achado
+
     local function posLocal(px, py)
         return UDim2.new(0, px - Barra.AbsolutePosition.X, 0, py - Barra.AbsolutePosition.Y)
     end
 
+    local function limparDestaque()
+        if destaque then
+            destaque:Destroy()
+            destaque = nil
+        end
+    end
+
     local function esconderDedo()
+        limparDestaque()
         Dedo.Visible = false
         Dedo.BackgroundTransparency = 1
         DedoBorda.Transparency = 1
@@ -1292,12 +1322,120 @@ do
         Debris:AddItem(r, 0.45)
     end
 
+    local function tocar()
+        TS:Create(Dedo, TweenInfo.new(0.08), {Size = UDim2.new(0, 9, 0, 9)}):Play()
+        task.wait(0.1)
+        TS:Create(Dedo, TweenInfo.new(0.12), {Size = UDim2.new(0, 14, 0, 14)}):Play()
+    end
+
+    -- moldura laranja que pisca em volta do toggle achado
+    local function destacar(linha, vivo)
+        limparDestaque()
+        local o = Instance.new("Frame")
+        o.Name = "DestaqueBusca"
+        o.BackgroundTransparency = 1
+        o.BorderSizePixel = 0
+        o.Position = posLocal(linha.AbsolutePosition.X, linha.AbsolutePosition.Y)
+        o.Size = UDim2.new(0, linha.AbsoluteSize.X, 0, linha.AbsoluteSize.Y)
+        o.ZIndex = 58
+        o.Parent = Barra
+        Instance.new("UICorner", o).CornerRadius = UDim.new(0, 14)
+        local s = Instance.new("UIStroke")
+        s.Color = LARANJA
+        s.Thickness = 2
+        s.Transparency = 1
+        s.Parent = o
+        destaque = o
+        for _ = 1, 3 do
+            TS:Create(s, TweenInfo.new(0.2), {Transparency = 0}):Play()
+            task.wait(0.22)
+            if not vivo() then return end
+            TS:Create(s, TweenInfo.new(0.2), {Transparency = 0.8}):Play()
+            task.wait(0.22)
+            if not vivo() then return end
+        end
+        TS:Create(s, TweenInfo.new(0.2), {Transparency = 1}):Play()
+        task.wait(0.22)
+        if destaque == o then limparDestaque() end
+    end
+
+    -- a "linha" do toggle: o quadro que guarda o nome + a chavinha
+    local function acharLinha(el, cont)
+        local linha = el
+        while linha.Parent and linha.Parent ~= cont do
+            local p = linha.Parent
+            if p.ClassName ~= "Frame" or p.AbsoluteSize.Y > 90 then break end
+            linha = p
+        end
+        return linha
+    end
+
+    -- a chavinha (44x24) dentro da linha; se não tiver, aponta pro meio da linha
+    local function acharChave(linha)
+        for _, d in ipairs(linha:GetDescendants()) do
+            if d:IsA("Frame") and d.Size.X.Offset == 44 and d.Size.Y.Offset == 24 then
+                return d
+            end
+        end
+        return linha
+    end
+
     local idBusca = 0
 
-    local function animarAte(i, meuId)
+    -- leva o dedo até o toggle: rola a lista da aba se precisar, toca e pisca
+    local function mostrarToggle(i, el, vivo)
+        local cont = tabContainers[i]
+        task.wait(0.15) -- deixa a aba nova terminar de aparecer
+        if not vivo() then return end
+        if not el:IsDescendantOf(cont) then return end
+        local linha = acharLinha(el, cont)
+
+        local topo = cont.AbsolutePosition.Y
+        local base = topo + cont.AbsoluteSize.Y
+        local lh = linha.AbsoluteSize.Y
+        local ly = linha.AbsolutePosition.Y
+
+        -- toggle fora da área visível? o dedo rola a lista até ele
+        if ly < topo or ly + lh > base then
+            local maximo = math.max(0, cont.AbsoluteCanvasSize.Y - cont.AbsoluteSize.Y)
+            local noCanvas = ly - topo + cont.CanvasPosition.Y
+            local destino = math.clamp(noCanvas - (cont.AbsoluteSize.Y - lh) / 2, 0, maximo)
+            local descendo = destino > cont.CanvasPosition.Y
+            local cx = cont.AbsolutePosition.X + cont.AbsoluteSize.X / 2
+            local y1 = topo + cont.AbsoluteSize.Y * (descendo and 0.8 or 0.2)
+            local y2 = topo + cont.AbsoluteSize.Y * (descendo and 0.2 or 0.8)
+
+            mover(cx, y1, 0.35)
+            if not vivo() then return end
+
+            local info = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+            TS:Create(Dedo, info, {Position = posLocal(cx, y2)}):Play()
+            TS:Create(cont, info, {CanvasPosition = Vector2.new(0, destino)}):Play()
+            task.wait(0.6)
+            if not vivo() then return end
+            ly = linha.AbsolutePosition.Y
+        end
+
+        -- se mesmo assim não coube na área visível, não aponta (evita desenhar fora da aba)
+        if ly < topo - 1 or ly + lh > base + 1 then return end
+
+        local alvo = acharChave(linha)
+        local bx = alvo.AbsolutePosition.X + alvo.AbsoluteSize.X / 2
+        local by = alvo.AbsolutePosition.Y + alvo.AbsoluteSize.Y / 2
+        mover(bx, by, 0.4)
+        if not vivo() then return end
+
+        ondaToque(bx, by)
+        tocar()
+        if not vivo() then return end
+        destacar(linha, vivo)
+    end
+
+    local function animarAte(i, meuId, alvoEl, jaAberta)
         local btn = tabs[i]
         if not btn then return end
-        local function vivo() return meuId == idBusca and Barra.Parent ~= nil end
+        local function vivo() return meuId == idBusca and Barra.Parent ~= nil and Main.Visible end
+        local mostrar = MOSTRAR_TOGGLE and alvoEl ~= nil
 
         -- o dedo nasce na lupa
         Dedo.Position = posLocal(
@@ -1310,43 +1448,51 @@ do
         task.wait(0.2)
         if not vivo() then return end
 
-        -- se a aba está fora da área visível, rola a lista até ela
-        local area = TabFrame
-        local acima = btn.AbsolutePosition.Y < area.AbsolutePosition.Y
-        local abaixo = (btn.AbsolutePosition.Y + btn.AbsoluteSize.Y) > (area.AbsolutePosition.Y + area.AbsoluteSize.Y)
-        if acima or abaixo then
-            local maximo = math.max(0, area.AbsoluteCanvasSize.Y - area.AbsoluteSize.Y)
-            local destino = math.clamp(btn.Position.Y.Offset - (area.AbsoluteSize.Y - btn.AbsoluteSize.Y) / 2, 0, maximo)
-            local descendo = destino > area.CanvasPosition.Y
-            local cx = area.AbsolutePosition.X + area.AbsoluteSize.X / 2
-            local y1 = area.AbsolutePosition.Y + area.AbsoluteSize.Y * (descendo and 0.8 or 0.2)
-            local y2 = area.AbsolutePosition.Y + area.AbsoluteSize.Y * (descendo and 0.2 or 0.8)
+        -- 1) a aba (só se ela ainda não estiver aberta)
+        if not jaAberta then
+            -- se a aba está fora da área visível, rola a lista até ela
+            local area = TabFrame
+            local acima = btn.AbsolutePosition.Y < area.AbsolutePosition.Y
+            local abaixo = (btn.AbsolutePosition.Y + btn.AbsoluteSize.Y) > (area.AbsolutePosition.Y + area.AbsoluteSize.Y)
+            if acima or abaixo then
+                local maximo = math.max(0, area.AbsoluteCanvasSize.Y - area.AbsoluteSize.Y)
+                local destino = math.clamp(btn.Position.Y.Offset - (area.AbsoluteSize.Y - btn.AbsoluteSize.Y) / 2, 0, maximo)
+                local descendo = destino > area.CanvasPosition.Y
+                local cx = area.AbsolutePosition.X + area.AbsoluteSize.X / 2
+                local y1 = area.AbsolutePosition.Y + area.AbsoluteSize.Y * (descendo and 0.8 or 0.2)
+                local y2 = area.AbsolutePosition.Y + area.AbsoluteSize.Y * (descendo and 0.2 or 0.8)
 
-            mover(cx, y1, 0.35)
+                mover(cx, y1, 0.35)
+                if not vivo() then return end
+
+                local info = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+                TS:Create(Dedo, info, {Position = posLocal(cx, y2)}):Play()
+                TS:Create(area, info, {CanvasPosition = Vector2.new(0, destino)}):Play()
+                task.wait(0.55)
+                if not vivo() then return end
+            end
+
+            -- vai até a aba e toca
+            local bx = btn.AbsolutePosition.X + btn.AbsoluteSize.X / 2
+            local by = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y / 2
+            mover(bx, by, 0.4)
             if not vivo() then return end
 
-            local info = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
-            TS:Create(Dedo, info, {Position = posLocal(cx, y2)}):Play()
-            TS:Create(area, info, {CanvasPosition = Vector2.new(0, destino)}):Play()
-            task.wait(0.55)
+            ondaToque(bx, by)
+            tocar()
+            if not vivo() then return end
+            SelecionarAba(i)
+        end
+
+        -- 2) o toggle (depois que a aba abriu)
+        if mostrar then
+            mostrarToggle(i, alvoEl, vivo)
             if not vivo() then return end
         end
 
-        -- vai até a aba e toca
-        local bx = btn.AbsolutePosition.X + btn.AbsoluteSize.X / 2
-        local by = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y / 2
-        mover(bx, by, 0.4)
-        if not vivo() then return end
-
-        ondaToque(bx, by)
-        TS:Create(Dedo, TweenInfo.new(0.08), {Size = UDim2.new(0, 9, 0, 9)}):Play()
-        task.wait(0.1)
-        TS:Create(Dedo, TweenInfo.new(0.12), {Size = UDim2.new(0, 14, 0, 14)}):Play()
-        if not vivo() then return end
-        SelecionarAba(i)
-
         -- some
-        task.wait(0.35)
+        task.wait(mostrar and 0.1 or 0.35)
+        if not vivo() then return end
         TS:Create(Dedo, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
         TS:Create(DedoBorda, TweenInfo.new(0.2), {Transparency = 1}):Play()
         task.wait(0.22)
@@ -1362,10 +1508,11 @@ do
             esconderDedo()
             local termo = normalizar(Caixa.Text)
             if termo == "" then return end
-            local i, jaAberta = buscar(termo)
-            if not i or jaAberta then return end
+            local i, jaAberta, el = buscar(termo)
+            if not i then return end
+            if jaAberta and not (el and MOSTRAR_TOGGLE and BUSCA_ANIMADA) then return end
             if BUSCA_ANIMADA then
-                animarAte(i, meuId)
+                animarAte(i, meuId, el, jaAberta)
             else
                 SelecionarAba(i)
             end
@@ -1478,7 +1625,6 @@ local function findTarget()
     end
     return nil
 end
-
 
     
 -- ==================== ABA 1: PLAYERS ====================
