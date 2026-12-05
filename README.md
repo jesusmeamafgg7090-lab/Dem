@@ -789,7 +789,6 @@ if AGUARDAR then run() else task.spawn(run) end
 end
 --==================== FIM DA ABERTURA ====================
 
-
 -- ==========================================================
 -- NERO FE v20.0 [PREMIUM OMNI EDITION]
 -- Logica Avançada, Adaptador de Jogos Dinâmico e Interface Premium
@@ -866,6 +865,9 @@ local function Notify(texto)
     end)
 end
 
+-- Gui declarada aqui em cima para o PremiumNotify enxergar (antes ele lia um "Gui" global vazio)
+local Gui
+
 local function PremiumNotify(title, desc)
     task.spawn(function()
         if not Gui:FindFirstChild("PremiumNotifyContainer") then
@@ -926,7 +928,7 @@ local targetParent = getSafeParent()
 local oldGui = targetParent:FindFirstChild("NERO_HTML")
 if oldGui then oldGui:Destroy() end
 
-local Gui = Instance.new("ScreenGui")
+Gui = Instance.new("ScreenGui")
 Gui.Name = "NERO_HTML"
 Gui.ResetOnSpawn = false
 Gui.Parent = targetParent
@@ -1000,25 +1002,30 @@ for i, name in ipairs(tabNames) do
 end
 TabFrame.CanvasSize = UDim2.new(0, 0, 0, #tabNames * (tabBtnHeight + tabBtnGap))
 
+-- troca de aba (o clique normal e a busca usam a mesma função)
+local function SelecionarAba(i)
+    for j, b in ipairs(tabs) do
+        local active = (j == i)
+        if tabNames[j] == "OMNIVERSE" then
+            b.BackgroundColor3 = active and C.premium or C.tabBg
+            b.TextColor3 = active and Color3.fromRGB(0,0,0) or C.premium
+        else
+            b.BackgroundColor3 = active and C.primary or C.tabBg
+            b.TextColor3 = active and C.text or C.primary
+        end
+        tabContainers[j].Visible = active
+        local stroke = b:FindFirstChildOfClass("UIStroke")
+        if stroke then stroke:Destroy() end
+        if active then
+            local bs = Instance.new("UIStroke", b)
+            bs.Color = tabNames[j] == "OMNIVERSE" and C.premium or C.primary; bs.Transparency = 0.5
+        end
+    end
+end
+
 for i, btn in ipairs(tabs) do
     btn.MouseButton1Click:Connect(function()
-        for j, b in ipairs(tabs) do
-            local active = (j == i)
-            if tabNames[j] == "OMNIVERSE" then
-                b.BackgroundColor3 = active and C.premium or C.tabBg
-                b.TextColor3 = active and Color3.fromRGB(0,0,0) or C.premium
-            else
-                b.BackgroundColor3 = active and C.primary or C.tabBg
-                b.TextColor3 = active and C.text or C.primary
-            end
-            tabContainers[j].Visible = active
-            local stroke = b:FindFirstChildOfClass("UIStroke")
-            if stroke then stroke:Destroy() end
-            if active then
-                local bs = Instance.new("UIStroke", b)
-                bs.Color = tabNames[j] == "🌌 OMNIVERSE" and C.premium or C.primary; bs.Transparency = 0.5
-            end
-        end
+        SelecionarAba(i)
     end)
 end
 
@@ -1032,6 +1039,357 @@ CloseBtn.TextColor3 = C.subtext
 CloseBtn.TextSize = 18; CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.ZIndex = 100
 CloseBtn.Parent = Main
+
+-- ==================== BOTÃO MINIMIZAR ====================
+local NFContainer = Instance.new("Frame")
+NFContainer.Size = UDim2.new(0, 50, 0, 50)
+NFContainer.Position = UDim2.new(0, 15, 0, 75)  
+NFContainer.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+NFContainer.Visible = false
+NFContainer.Parent = Gui
+Instance.new("UICorner", NFContainer).CornerRadius = UDim.new(0, 25)
+
+local NFStroke = Instance.new("UIStroke", NFContainer)
+NFStroke.Color = C.primary; NFStroke.Thickness = 1.2  -- Borda mais fina
+NFStroke.Transparency = 0  -- Sem transparência (cor mais forte)
+TS:Create(NFStroke, TweenInfoPulse, {Transparency = 0.3}):Play()
+
+local NFBtn = Instance.new("TextButton")
+NFBtn.Size = UDim2.new(1,0,1,0)
+NFBtn.BackgroundTransparency = 1
+NFBtn.Text = "N"
+NFBtn.TextColor3 = C.primary
+NFBtn.TextSize = 20
+NFBtn.Font = Enum.Font.GothamBold
+NFBtn.Parent = NFContainer
+
+CloseBtn.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    NFContainer.Visible = true
+end)
+
+NFBtn.MouseButton1Click:Connect(function()
+    Main.Visible = true
+    NFContainer.Visible = false
+    Main.Position = UDim2.new(0.5, 0, 0.5, 0)  
+end)
+
+-- ==========================================================
+-- BARRA DE PESQUISA + BUSCA ANIMADA (já dentro da GUI)
+-- Usa direto as abas (tabs / tabContainers / TabFrame) do script,
+-- sem procurar nada na tela e sem nenhum "return" que pare o script.
+-- Fica filha do Main: some no Minimizar e volta quando abrir.
+-- ==========================================================
+do
+    -- >>> AJUSTES: mexa só aqui <<<
+    local LUPA_X         = 0.647  -- posição horizontal da lupa (0 = esquerda do Main, 1 = direita)
+    local LUPA_Y         = 0.030  -- posição vertical da lupa (0 = topo do Main)
+    local LUPA_PX        = 12     -- tamanho da lupa em pixels
+    local CAIXA_X        = 0.325  -- onde a caixa de texto começa (lado esquerdo)
+    local CAIXA_L        = 0.300  -- largura da caixa (fração do Main)
+    local CAIXA_ALTURA   = 15     -- altura da caixa em pixels
+    local PLACEHOLDER    = "Pesquisar..."
+    local TEXTO_ALINHAR  = "centro" -- onde o texto fica na caixa: "esquerda", "centro" ou "direita"
+    local BUSCA_ANIMADA  = true   -- true = ao digitar, um "dedo" rola as abas e toca na aba certa
+    local ESPERA_DIGITAR = 0.6    -- segundos de pausa depois de digitar antes de buscar
+
+    local Debris  = game:GetService("Debris")
+    local LARANJA = C.primary
+    local PRETO   = Color3.fromRGB(0, 0, 0)
+
+    local Barra = Instance.new("Frame")
+    Barra.Name = "NeroPesquisa"
+    Barra.BackgroundTransparency = 1
+    Barra.BorderSizePixel = 0
+    Barra.Active = false
+    Barra.Size = UDim2.new(1, 0, 1, 0)
+    Barra.ZIndex = 200
+    Barra.Parent = Main
+
+    -- ---------- LUPA (traço + bolinha laranja + bolinha preta dentro) ----------
+    local Lupa = Instance.new("Frame")
+    Lupa.Name = "Lupa"
+    Lupa.BackgroundTransparency = 1
+    Lupa.BorderSizePixel = 0
+    Lupa.AnchorPoint = Vector2.new(0.5, 0.5)
+    Lupa.Position = UDim2.new(LUPA_X, 0, LUPA_Y, 0)
+    Lupa.Size = UDim2.new(0, LUPA_PX, 0, LUPA_PX)
+    Lupa.ZIndex = 21
+    Lupa.Parent = Barra
+
+    local Alca = Instance.new("Frame")
+    Alca.Name = "Traco"
+    Alca.AnchorPoint = Vector2.new(0.5, 0.5)
+    Alca.Position = UDim2.new(0.755, 0, 0.755, 0)
+    Alca.Size = UDim2.new(0.55, 0, 0.11, 0)
+    Alca.Rotation = 45
+    Alca.BackgroundColor3 = LARANJA
+    Alca.BorderSizePixel = 0
+    Alca.ZIndex = 22
+    Alca.Parent = Lupa
+    Instance.new("UICorner", Alca).CornerRadius = UDim.new(1, 0)
+
+    local Anel = Instance.new("Frame")
+    Anel.Name = "BolinhaLaranja"
+    Anel.Position = UDim2.new(0, 0, 0, 0)
+    Anel.Size = UDim2.new(0.68, 0, 0.68, 0)
+    Anel.BackgroundColor3 = LARANJA
+    Anel.BorderSizePixel = 0
+    Anel.ZIndex = 22
+    Anel.Parent = Lupa
+    Instance.new("UICorner", Anel).CornerRadius = UDim.new(1, 0)
+
+    local Furo = Instance.new("Frame")
+    Furo.Name = "BolinhaPreta"
+    Furo.Position = UDim2.new(0.16, 0, 0.16, 0)
+    Furo.Size = UDim2.new(0.68, 0, 0.68, 0)
+    Furo.BackgroundColor3 = PRETO
+    Furo.BorderSizePixel = 0
+    Furo.ZIndex = 23
+    Furo.Parent = Anel
+    Instance.new("UICorner", Furo).CornerRadius = UDim.new(1, 0)
+
+    -- ---------- CAIXA DE TEXTO ----------
+    local Caixa = Instance.new("TextBox")
+    Caixa.Name = "CaixaPesquisa"
+    Caixa.AnchorPoint = Vector2.new(0, 0.5)
+    Caixa.Position = UDim2.new(CAIXA_X, 0, LUPA_Y, 0)
+    Caixa.Size = UDim2.new(CAIXA_L, 0, 0, CAIXA_ALTURA)
+    Caixa.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+    Caixa.BorderSizePixel = 0
+    Caixa.ClearTextOnFocus = false
+    Caixa.Text = ""
+    Caixa.PlaceholderText = PLACEHOLDER
+    Caixa.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
+    Caixa.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Caixa.Font = Enum.Font.GothamMedium
+    Caixa.TextSize = 10
+    Caixa.TextXAlignment = (TEXTO_ALINHAR == "esquerda" and Enum.TextXAlignment.Left)
+        or (TEXTO_ALINHAR == "direita" and Enum.TextXAlignment.Right)
+        or Enum.TextXAlignment.Center
+    Caixa.TextYAlignment = Enum.TextYAlignment.Center
+    Caixa.ZIndex = 21
+    Caixa.Parent = Barra
+    Instance.new("UICorner", Caixa).CornerRadius = UDim.new(0.5, 0)
+
+    local Borda = Instance.new("UIStroke")
+    Borda.Color = LARANJA
+    Borda.Thickness = 1
+    Borda.Transparency = 0.45
+    Borda.Parent = Caixa
+
+    local Margem = Instance.new("UIPadding")
+    Margem.PaddingLeft = UDim.new(0, 8)
+    Margem.PaddingRight = UDim.new(0, 8)
+    Margem.Parent = Caixa
+
+    Caixa.Focused:Connect(function() Borda.Transparency = 0 end)
+    Caixa.FocusLost:Connect(function() Borda.Transparency = 0.45 end)
+
+    -- ==================== BUSCA ====================
+    local MAPA_ACENTOS = {
+        a = {"á", "à", "â", "ã", "ä", "Á", "À", "Â", "Ã", "Ä"},
+        e = {"é", "è", "ê", "ë", "É", "È", "Ê", "Ë"},
+        i = {"í", "ì", "î", "ï", "Í", "Ì", "Î", "Ï"},
+        o = {"ó", "ò", "ô", "õ", "ö", "Ó", "Ò", "Ô", "Õ", "Ö"},
+        u = {"ú", "ù", "û", "ü", "Ú", "Ù", "Û", "Ü"},
+        c = {"ç", "Ç"},
+    }
+
+    -- minúsculo, sem acento e sem espaços nas pontas ("CRÉDITOS" vira "creditos")
+    local function normalizar(t)
+        t = tostring(t or "")
+        for letra, lista in pairs(MAPA_ACENTOS) do
+            for _, ch in ipairs(lista) do
+                t = t:gsub(ch, letra)
+            end
+        end
+        t = t:lower()
+        t = t:gsub("^%s+", "")
+        t = t:gsub("%s+$", "")
+        return t
+    end
+
+    -- devolve o número da aba que tem o termo (e se ela já está aberta)
+    local function buscar(termo)
+        local primeira
+        for i, btn in ipairs(tabs) do
+            local cont = tabContainers[i]
+            local achou = normalizar(btn.Text):find(termo, 1, true) ~= nil
+            if not achou and cont then
+                for _, d in ipairs(cont:GetDescendants()) do
+                    if d:IsA("TextLabel") or d:IsA("TextButton") then
+                        if normalizar(d.Text):find(termo, 1, true) then
+                            achou = true
+                            break
+                        end
+                    end
+                end
+            end
+            if achou then
+                if cont and cont.Visible then return i, true end -- já está na aba certa
+                primeira = primeira or i
+            end
+        end
+        return primeira, false
+    end
+
+    -- ---------- "dedo" que toca nas abas ----------
+    local Dedo = Instance.new("Frame")
+    Dedo.Name = "DedoBusca"
+    Dedo.AnchorPoint = Vector2.new(0.5, 0.5)
+    Dedo.Size = UDim2.new(0, 14, 0, 14)
+    Dedo.BackgroundColor3 = LARANJA
+    Dedo.BackgroundTransparency = 1
+    Dedo.BorderSizePixel = 0
+    Dedo.Visible = false
+    Dedo.ZIndex = 60
+    Dedo.Parent = Barra
+    Instance.new("UICorner", Dedo).CornerRadius = UDim.new(1, 0)
+
+    local DedoBorda = Instance.new("UIStroke")
+    DedoBorda.Color = Color3.fromRGB(255, 255, 255)
+    DedoBorda.Thickness = 1.5
+    DedoBorda.Transparency = 1
+    DedoBorda.Parent = Dedo
+
+    local function posLocal(px, py)
+        return UDim2.new(0, px - Barra.AbsolutePosition.X, 0, py - Barra.AbsolutePosition.Y)
+    end
+
+    local function esconderDedo()
+        Dedo.Visible = false
+        Dedo.BackgroundTransparency = 1
+        DedoBorda.Transparency = 1
+        Dedo.Size = UDim2.new(0, 14, 0, 14)
+    end
+
+    local function mover(px, py, tempo)
+        TS:Create(
+            Dedo,
+            TweenInfo.new(tempo, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
+            {Position = posLocal(px, py)}
+        ):Play()
+        task.wait(tempo)
+    end
+
+    local function ondaToque(px, py)
+        local r = Instance.new("Frame")
+        r.AnchorPoint = Vector2.new(0.5, 0.5)
+        r.Position = posLocal(px, py)
+        r.Size = UDim2.new(0, 8, 0, 8)
+        r.BackgroundTransparency = 1
+        r.BorderSizePixel = 0
+        r.ZIndex = 59
+        r.Parent = Barra
+        Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
+        local s = Instance.new("UIStroke")
+        s.Color = LARANJA
+        s.Thickness = 2
+        s.Parent = r
+        TS:Create(r, TweenInfo.new(0.35), {Size = UDim2.new(0, 36, 0, 36)}):Play()
+        TS:Create(s, TweenInfo.new(0.35), {Transparency = 1}):Play()
+        Debris:AddItem(r, 0.45)
+    end
+
+    local idBusca = 0
+
+    local function animarAte(i, meuId)
+        local btn = tabs[i]
+        if not btn then return end
+        local function vivo() return meuId == idBusca and Barra.Parent ~= nil end
+
+        -- o dedo nasce na lupa
+        Dedo.Position = posLocal(
+            Lupa.AbsolutePosition.X + Lupa.AbsoluteSize.X / 2,
+            Lupa.AbsolutePosition.Y + Lupa.AbsoluteSize.Y / 2
+        )
+        Dedo.Visible = true
+        TS:Create(Dedo, TweenInfo.new(0.15), {BackgroundTransparency = 0.1}):Play()
+        TS:Create(DedoBorda, TweenInfo.new(0.15), {Transparency = 0}):Play()
+        task.wait(0.2)
+        if not vivo() then return end
+
+        -- se a aba está fora da área visível, rola a lista até ela
+        local area = TabFrame
+        local acima = btn.AbsolutePosition.Y < area.AbsolutePosition.Y
+        local abaixo = (btn.AbsolutePosition.Y + btn.AbsoluteSize.Y) > (area.AbsolutePosition.Y + area.AbsoluteSize.Y)
+        if acima or abaixo then
+            local maximo = math.max(0, area.AbsoluteCanvasSize.Y - area.AbsoluteSize.Y)
+            local destino = math.clamp(btn.Position.Y.Offset - (area.AbsoluteSize.Y - btn.AbsoluteSize.Y) / 2, 0, maximo)
+            local descendo = destino > area.CanvasPosition.Y
+            local cx = area.AbsolutePosition.X + area.AbsoluteSize.X / 2
+            local y1 = area.AbsolutePosition.Y + area.AbsoluteSize.Y * (descendo and 0.8 or 0.2)
+            local y2 = area.AbsolutePosition.Y + area.AbsoluteSize.Y * (descendo and 0.2 or 0.8)
+
+            mover(cx, y1, 0.35)
+            if not vivo() then return end
+
+            local info = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+            TS:Create(Dedo, info, {Position = posLocal(cx, y2)}):Play()
+            TS:Create(area, info, {CanvasPosition = Vector2.new(0, destino)}):Play()
+            task.wait(0.55)
+            if not vivo() then return end
+        end
+
+        -- vai até a aba e toca
+        local bx = btn.AbsolutePosition.X + btn.AbsoluteSize.X / 2
+        local by = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y / 2
+        mover(bx, by, 0.4)
+        if not vivo() then return end
+
+        ondaToque(bx, by)
+        TS:Create(Dedo, TweenInfo.new(0.08), {Size = UDim2.new(0, 9, 0, 9)}):Play()
+        task.wait(0.1)
+        TS:Create(Dedo, TweenInfo.new(0.12), {Size = UDim2.new(0, 14, 0, 14)}):Play()
+        if not vivo() then return end
+        SelecionarAba(i)
+
+        -- some
+        task.wait(0.35)
+        TS:Create(Dedo, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
+        TS:Create(DedoBorda, TweenInfo.new(0.2), {Transparency = 1}):Play()
+        task.wait(0.22)
+        if meuId == idBusca then esconderDedo() end
+    end
+
+    local function agendarBusca(espera)
+        idBusca += 1
+        local meuId = idBusca
+        esconderDedo()
+        task.delay(espera, function()
+            if meuId ~= idBusca or not Barra.Parent or not Main.Visible then return end
+            esconderDedo()
+            local termo = normalizar(Caixa.Text)
+            if termo == "" then return end
+            local i, jaAberta = buscar(termo)
+            if not i or jaAberta then return end
+            if BUSCA_ANIMADA then
+                animarAte(i, meuId)
+            else
+                SelecionarAba(i)
+            end
+        end)
+    end
+
+    Caixa:GetPropertyChangedSignal("Text"):Connect(function()
+        agendarBusca(ESPERA_DIGITAR)
+    end)
+
+    -- Enter busca na hora
+    Caixa.FocusLost:Connect(function(enter)
+        if enter then agendarBusca(0.05) end
+    end)
+
+    -- minimizou? cancela a busca, esconde o dedo e solta o teclado
+    Main:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not Main.Visible then
+            idBusca += 1
+            esconderDedo()
+            Caixa:ReleaseFocus()
+        end
+    end)
+end
 
 -- ==================== FUNÇÕES DE UI ====================
 local function createToggle(name, parent, y)
@@ -1121,6 +1479,8 @@ local function findTarget()
     return nil
 end
 
+
+    
 -- ==================== ABA 1: PLAYERS ====================
 local ETog, EKnob, EBtn = createToggle("ESP", tabContainers[1], 0)
 local ATog, AKnob, ABtn = createToggle("Aimbot", tabContainers[1], 48)
