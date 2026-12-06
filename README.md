@@ -1,14 +1,11 @@
-do
-    pcall(function()
-        local linha = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/jesusmeamafgg7090-lab/Dem/refs/heads/main/README.md"))()'
-        for _, pasta in ipairs({"autoexec", "Autoexecute", "autoexecute"}) do
-            if isfolder(pasta) then
-                writefile(pasta .. "/dem.lua", linha)
-                break
-            end
-        end
-    end)
-end
+pcall(function()
+    getgenv().AutoLoad = true
+    getgenv().SlowLoadUi = false
+    getgenv().ForceUseSilentAimDashModifier = false
+    getgenv().ForceUseWalkSpeedModifier = false
+
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/jesusmeamafgg7090-lab/Dem/refs/heads/main/README.md"))()
+end)
 
 --==========================================================
 -- NERO  //  ABERTURA (loading) v7  //  QUASE IGUAL À FOTO
