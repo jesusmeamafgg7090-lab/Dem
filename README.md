@@ -9983,4 +9983,108 @@ task.spawn(function()
         pcall(Notify, "Configurações restauradas")
     end
 end)
+-- ==========================================================
+-- MÓDULO: PONTINHO DE ATIVO NAS ABAS
+-- Cola no FINAL do script mãe (depois dos outros módulos).
+-- Mostra um pontinho no cantinho do botão da aba quando tem
+-- algum toggle LIGADO dentro dela. Ele oscila entre branco e a
+-- cor principal da paleta (acompanha a paleta escolhida).
+-- Obs.: só conta toggles. Um toggle que já nasce ligado só
+-- aparece no ponto depois que mudar de estado uma vez.
+-- ==========================================================
+task.spawn(function()
+    task.wait(0.1)
+
+    -- >>> AJUSTES: mexa só aqui <<<
+    local TAMANHO        = 4          -- tamanho do pontinho em pixels
+    local PERIODO        = 1.2        -- segundos de uma oscilada completa (menor = mais rápido)
+    local CANTO          = "direita"  -- "direita" ou "esquerda"
+    local MARGEM         = 3          -- distância da borda do botão da aba
+    local ABAS_IGNORADAS = { "paletas" } -- abas que nunca mostram o pontinho
+
+    local RunService = game:GetService("RunService")
+    local BRANCO = Color3.fromRGB(255, 255, 255)
+    local esquerda = (CANTO == "esquerda")
+
+    local function ignorada(nome)
+        nome = string.lower(tostring(nome or ""))
+        for _, n in ipairs(ABAS_IGNORADAS) do
+            if string.lower(n) == nome then return true end
+        end
+        return false
+    end
+
+    -- número da aba onde o objeto está
+    local function idxDe(inst)
+        for i, c in pairs(tabContainers) do
+            if typeof(c) == "Instance" and inst:IsDescendantOf(c) then return i end
+        end
+        return nil
+    end
+
+    local ligados = {} -- ligados[aba] = { [toggle] = true }
+    local pontos = {}  -- pontos[aba] = bolinha
+
+    -- cria a bolinha no botão da aba (só quando precisa)
+    local function pontoDe(idx)
+        local p = pontos[idx]
+        if p and p.Parent then return p end
+        local btn = tabs[idx]
+        if typeof(btn) ~= "Instance" then return nil end
+
+        p = Instance.new("Frame")
+        p:SetAttribute("NaoRecolorir", true) -- a cor é controlada aqui, o módulo de paletas não mexe
+        p.Name = "PontoAtivo"
+        p.AnchorPoint = Vector2.new(esquerda and 0 or 1, 0)
+        p.Position = UDim2.new(esquerda and 0 or 1, esquerda and MARGEM or -MARGEM, 0, MARGEM)
+        p.Size = UDim2.new(0, TAMANHO, 0, TAMANHO)
+        p.BackgroundColor3 = BRANCO
+        p.BorderSizePixel = 0
+        p.Active = false -- não atrapalha o toque na aba
+        p.Visible = false
+        p.ZIndex = 5
+        local canto = Instance.new("UICorner")
+        canto.CornerRadius = UDim.new(1, 0)
+        canto.Parent = p
+        p.Parent = btn
+
+        pontos[idx] = p
+        return p
+    end
+
+    local function atualizar(idx)
+        local mostrar = ligados[idx] ~= nil and next(ligados[idx]) ~= nil
+        local p
+        if mostrar then p = pontoDe(idx) else p = pontos[idx] end
+        if p then p.Visible = mostrar end
+    end
+
+    -- toda vez que um toggle muda, vê se a aba dele tem algo ligado
+    if type(updateToggle) == "function" then
+        local original = updateToggle
+        updateToggle = function(tog, knob, estado, ...)
+            local r = original(tog, knob, estado, ...)
+            pcall(function()
+                local idx = idxDe(tog)
+                if idx and not ignorada(tabNames[idx]) then
+                    if not ligados[idx] then
+                        ligados[idx] = setmetatable({}, { __mode = "k" })
+                    end
+                    ligados[idx][tog] = estado and true or nil
+                    atualizar(idx)
+                end
+            end)
+            return r
+        end
+    end
+
+    -- oscilação: branco <-> cor principal da paleta atual (lê C.primary ao vivo)
+    RunService.Heartbeat:Connect(function()
+        local t = (math.sin(os.clock() * (2 * math.pi) / PERIODO) + 1) / 2
+        local cor = BRANCO:Lerp(C.primary, t)
+        for _, p in pairs(pontos) do
+            if p.Visible then p.BackgroundColor3 = cor end
+        end
+    end)
+end)
 
