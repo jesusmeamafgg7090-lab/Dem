@@ -965,7 +965,7 @@ TabFrame.Active = false
 TabFrame.Selectable = false
 
 local tabs = {}
-local tabNames = {"HUNTERS", "MAYHEM", "Teleporte", "VISUAIS", "CRÉDITOS", "NEXUS", "OMNIVERSE", "CATACLYSM", "MATRIX", "MIRAGE", "OVERDRIVE", "NETWORK", "SHADERS", "PALETAS"}
+local tabNames = {"HUNTERS", "MAYHEM", "Teleporte", "VISUAIS", "CRÉDITOS", "NEXUS", "OMNIVERSE", "CATACLYSM", "MATRIX", "MIRAGE", "OVERDRIVE", "NETWORK", "shaders"}
 local tabContainers = {}
 
 local tabBtnHeight = 30
@@ -1040,125 +1040,7 @@ CloseBtn.TextSize = 18; CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.ZIndex = 100
 CloseBtn.Parent = Main
 
--- ==========================================================
--- GUI ARRASTÁVEL
--- Segure e arraste pelas BORDAS da janela (a faixa de 20px em volta).
--- Não atrapalha rolar as abas nem os toggles, porque a faixa
--- fica só na margem, fora das listas.
--- A janela nunca sai da tela e lembra onde você deixou.
--- ==========================================================
-do
-    -- >>> AJUSTE: espessura da faixa de arrastar (em pixels) <<<
-    local ARRASTAR_BORDA = 20
-
-    local arrastando = false
-    local entradaAtual = nil
-    local inicioToque = Vector2.new(0, 0)
-    local inicioCentro = Vector2.new(0, 0)
-
-    -- onde está o centro da janela, em pixels
-    local function centroAtual()
-        local p, t = Main.Position, Gui.AbsoluteSize
-        return Vector2.new(p.X.Scale * t.X + p.X.Offset, p.Y.Scale * t.Y + p.Y.Offset)
-    end
-
-    -- põe o centro da janela num lugar, sempre mantendo ela inteira dentro da tela
-    local function aplicarCentro(cx, cy)
-        local t = Gui.AbsoluteSize
-        if t.X <= 0 or t.Y <= 0 then return end
-        local mw, mh = Main.AbsoluteSize.X / 2, Main.AbsoluteSize.Y / 2
-        if t.X > mw * 2 then cx = math.clamp(cx, mw, t.X - mw) else cx = t.X / 2 end
-        if t.Y > mh * 2 then cy = math.clamp(cy, mh, t.Y - mh) else cy = t.Y / 2 end
-        Main.Position = UDim2.new(cx / t.X, 0, cy / t.Y, 0)
-    end
-
-    local function parar()
-        arrastando = false
-        entradaAtual = nil
-    end
-
-    local function comecar(input)
-        if arrastando then return end
-        local tipo = input.UserInputType
-        if tipo ~= Enum.UserInputType.MouseButton1 and tipo ~= Enum.UserInputType.Touch then return end
-        arrastando = true
-        entradaAtual = input
-        inicioToque = Vector2.new(input.Position.X, input.Position.Y)
-        inicioCentro = centroAtual()
-        local con
-        con = input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                if entradaAtual == input then parar() end
-                con:Disconnect()
-            end
-        end)
-    end
-
-    local function criarAlca(nome, pos, tam)
-        local f = Instance.new("Frame")
-        f.Name = nome
-        f.BackgroundTransparency = 1
-        f.BorderSizePixel = 0
-        f.Active = true
-        f.Position = pos
-        f.Size = tam
-        f.ZIndex = 3
-        f.Parent = Main
-        f.InputBegan:Connect(comecar)
-    end
-
-    local B = ARRASTAR_BORDA
-    criarAlca("AlcaTopo",  UDim2.new(0, 0, 0, 0),  UDim2.new(1, 0, 0, B))
-    criarAlca("AlcaBaixo", UDim2.new(0, 0, 1, -B), UDim2.new(1, 0, 0, B))
-    criarAlca("AlcaEsq",   UDim2.new(0, 0, 0, 0),  UDim2.new(0, B, 1, 0))
-    criarAlca("AlcaDir",   UDim2.new(1, -B, 0, 0), UDim2.new(0, B, 1, 0))
-
-    UIS.InputChanged:Connect(function(input)
-        if not arrastando then return end
-        local tipo = input.UserInputType
-        if tipo == Enum.UserInputType.MouseMovement then
-            -- soltou o botão fora da janela? então para de arrastar
-            if not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-                parar()
-                return
-            end
-        elseif tipo == Enum.UserInputType.Touch then
-            if input ~= entradaAtual then return end -- só o dedo que começou o arrasto
-        else
-            return
-        end
-        local d = Vector2.new(input.Position.X, input.Position.Y) - inicioToque
-        aplicarCentro(inicioCentro.X + d.X, inicioCentro.Y + d.Y)
-    end)
-
-    UIS.InputEnded:Connect(function(input)
-        if not arrastando then return end
-        if input == entradaAtual then
-            parar()
-        elseif input.UserInputType == Enum.UserInputType.MouseButton1
-            and entradaAtual and entradaAtual.UserInputType == Enum.UserInputType.MouseButton1 then
-            parar()
-        end
-    end)
-
-    -- minimizou? para o arrasto. Voltou? garante que a janela está dentro da tela
-    -- (ex.: se você girou o celular enquanto ela estava fechada)
-    Main:GetPropertyChangedSignal("Visible"):Connect(function()
-        parar()
-        if Main.Visible then
-            local c = centroAtual()
-            aplicarCentro(c.X, c.Y)
-        end
-    end)
-end
-
--- ==================== BOTÃO MINIMIZAR (N) ====================
--- >>> AJUSTES DO BOTÃO N: mexa só aqui <<<
-local N_ESPERA        = 3    -- segundos parado antes de começar a ficar transparente
-local N_TEMPO_SUMIR   = 1.2  -- quanto tempo a animação de ficar transparente leva
-local N_TEMPO_VOLTAR  = 0.2  -- quanto tempo a animação de voltar ao normal leva
-local N_TRANSPARENCIA = 0.8  -- 0 = normal, 1 = invisível (mesmo invisível, o botão continua clicável)
-
+-- ==================== BOTÃO MINIMIZAR ====================
 local NFContainer = Instance.new("Frame")
 NFContainer.Size = UDim2.new(0, 50, 0, 50)
 NFContainer.Position = UDim2.new(0, 15, 0, 75)  
@@ -1170,7 +1052,7 @@ Instance.new("UICorner", NFContainer).CornerRadius = UDim.new(0, 25)
 local NFStroke = Instance.new("UIStroke", NFContainer)
 NFStroke.Color = C.primary; NFStroke.Thickness = 1.2  -- Borda mais fina
 NFStroke.Transparency = 0  -- Sem transparência (cor mais forte)
--- (o pulso antigo da borda foi tirado: ele brigava com o efeito de transparência e causava bug)
+TS:Create(NFStroke, TweenInfoPulse, {Transparency = 0.3}):Play()
 
 local NFBtn = Instance.new("TextButton")
 NFBtn.Size = UDim2.new(1,0,1,0)
@@ -1181,80 +1063,16 @@ NFBtn.TextSize = 20
 NFBtn.Font = Enum.Font.GothamBold
 NFBtn.Parent = NFContainer
 
-do
-    local nTweens = {}
-    local nId = 0
-    local nHover = false
+CloseBtn.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    NFContainer.Visible = true
+end)
 
-    local function nCancelar()
-        for _, t in ipairs(nTweens) do t:Cancel() end
-        nTweens = {}
-    end
-
-    -- anima fundo, borda e letra do N juntos, sempre cancelando a animação anterior
-    local function nIrPara(valor, tempo)
-        nCancelar()
-        local info = TweenInfo.new(tempo, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-        nTweens[1] = TS:Create(NFContainer, info, {BackgroundTransparency = valor})
-        nTweens[2] = TS:Create(NFStroke, info, {Transparency = valor})
-        nTweens[3] = TS:Create(NFBtn, info, {TextTransparency = valor})
-        for _, t in ipairs(nTweens) do t:Play() end
-    end
-
-    -- deixa o N normal e agenda ele ficar transparente depois de N_ESPERA segundos
-    local function nAcordar()
-        nId += 1
-        local meuId = nId
-        nIrPara(0, N_TEMPO_VOLTAR)
-        task.delay(N_ESPERA, function()
-            if meuId ~= nId then return end       -- apareceu outra coisa nesse meio tempo
-            if not NFContainer.Visible then return end
-            if nHover then return end             -- mouse em cima: não some
-            nIrPara(N_TRANSPARENCIA, N_TEMPO_SUMIR)
-        end)
-    end
-
-    -- volta tudo ao normal na hora (sem animação) e cancela qualquer contagem
-    local function nResetar()
-        nId += 1
-        nHover = false
-        nCancelar()
-        NFContainer.BackgroundTransparency = 0
-        NFStroke.Transparency = 0
-        NFBtn.TextTransparency = 0
-    end
-
-    -- encostou/clicou no N: acorda (e a abertura da GUI acontece no clique, mesmo transparente)
-    NFBtn.InputBegan:Connect(function(input)
-        local tipo = input.UserInputType
-        if tipo == Enum.UserInputType.MouseButton1 or tipo == Enum.UserInputType.Touch then
-            nAcordar()
-        end
-    end)
-
-    -- no PC: mouse em cima segura o N visível; saiu, começa a contar de novo
-    NFBtn.MouseEnter:Connect(function()
-        nHover = true
-        nAcordar()
-    end)
-    NFBtn.MouseLeave:Connect(function()
-        nHover = false
-        if NFContainer.Visible then nAcordar() end
-    end)
-
-    CloseBtn.MouseButton1Click:Connect(function()
-        Main.Visible = false
-        NFContainer.Visible = true
-        nAcordar()
-    end)
-
-    NFBtn.MouseButton1Click:Connect(function()
-        Main.Visible = true
-        NFContainer.Visible = false
-        nResetar()
-        -- (a janela volta exatamente onde você deixou, sem resetar a posição)
-    end)
-end
+NFBtn.MouseButton1Click:Connect(function()
+    Main.Visible = true
+    NFContainer.Visible = false
+    Main.Position = UDim2.new(0.5, 0, 0.5, 0)  
+end)
 
 -- ==========================================================
 -- BARRA DE PESQUISA + BUSCA ANIMADA (já dentro da GUI)
@@ -1273,12 +1091,10 @@ do
     local CAIXA_L           = 0.300  -- largura da caixa (fração do Main)
     local CAIXA_ALTURA      = 15     -- altura da caixa em pixels
     local PLACEHOLDER       = "Pesquisar..."
-    local COR_PLACEHOLDER   = C.primary                 -- cor do "Pesquisar..." (laranja)
-    local FONTE_TEXTO       = Enum.Font.SourceSansLight -- fonte fina (sem negrito, sem brilho)
-    local TAMANHO_TEXTO     = 13     -- tamanho do texto (essa fonte fina é menor, por isso 13)
     local TEXTO_ALINHAR     = "centro" -- onde o texto fica dentro da caixa: "esquerda", "centro" ou "direita"
     local BUSCA_ANIMADA     = true   -- true = ao digitar, um "dedo" rola e toca na aba certa; false = só troca a aba, sem dedo
     local MOSTRAR_TOGGLE    = true   -- true = depois da aba, o dedo também vai até o toggle e pisca ele (só mostra, NÃO liga)
+    local BUSCA_INTELIGENTE = true   -- true = se não achar igualzinho, a busca corrige erro de digitação e entende palavras parecidas (ex.: "aimbott" acha "Aimbot", "voo" acha "Fly")
     local ESPERA_DIGITAR    = 0.6    -- segundos de pausa depois de digitar antes de buscar
 
     local Debris  = game:GetService("Debris")
@@ -1354,12 +1170,10 @@ do
     Caixa.ClearTextOnFocus = false
     Caixa.Text = ""
     Caixa.PlaceholderText = PLACEHOLDER
-    Caixa.PlaceholderColor3 = COR_PLACEHOLDER      -- "Pesquisar..." laranja
+    Caixa.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
     Caixa.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Caixa.Font = FONTE_TEXTO                       -- fonte fina
-    Caixa.TextSize = TAMANHO_TEXTO
-    Caixa.TextTransparency = 0
-    Caixa.TextStrokeTransparency = 1               -- sem contorno/brilho no texto
+    Caixa.Font = Enum.Font.GothamMedium
+    Caixa.TextSize = 10
     Caixa.TextXAlignment = (TEXTO_ALINHAR == "esquerda" and Enum.TextXAlignment.Left)
         or (TEXTO_ALINHAR == "direita" and Enum.TextXAlignment.Right)
         or Enum.TextXAlignment.Center
@@ -1372,9 +1186,6 @@ do
     Borda.Color = LARANJA
     Borda.Thickness = 1
     Borda.Transparency = 0.45
-    -- ESSE era o "bloom": o contorno estava grudado no TEXTO (modo padrão).
-    -- Agora ele contorna só a caixa, e o texto fica limpo.
-    Borda.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     Borda.Parent = Caixa
 
     local Margem = Instance.new("UIPadding")
@@ -1418,16 +1229,187 @@ do
         return 0
     end
 
-    -- devolve: número da aba, se ela já está aberta, e o texto (toggle) achado dentro dela (ou nil)
-    local function buscar(termo)
+    -- ==================== BUSCA INTELIGENTE (a "IA" que corrige erro de digitação) ====================
+    -- Só entra em ação quando a busca normal NÃO achou nada. Ela:
+    --   1) corrige letra trocada, faltando ou sobrando ("aimbott", "blackhoel", "imortl")
+    --   2) entende som parecido (ss/s, ph/f, ck/k, y/i, w/v, c/k, z/s, h mudo...)
+    --   3) entende palavras parecidas em português e inglês (grupos logo abaixo)
+    -- Roda 100% dentro do script: sem internet e sem chave.
+
+    -- grupos de palavras que querem dizer a mesma coisa: digitou uma, acha as outras
+    -- (pode colocar os seus: {"palavra1", "palavra2", ...} — só palavras soltas, sem espaço)
+    local SINONIMOS = {
+        {"voar", "voo", "voador", "fly", "flight"},
+        {"atravessar", "parede", "fantasma", "noclip", "ghost"},
+        {"velocidade", "correr", "corrida", "rapido", "speed", "run"},
+        {"pular", "pulo", "salto", "jump"},
+        {"invisivel", "invisible", "invisibilidade"},
+        {"mira", "mirar", "aimbot", "aim"},
+        {"imortal", "imortalidade", "invencivel", "god", "godmode"},
+        {"buraco", "negro", "blackhole"},
+        {"gravidade", "lua", "lunar", "moon", "gravity", "moongravity"},
+        {"arcoiris", "rainbow", "colorido"},
+        {"tornado", "redemoinho", "furacao"},
+        {"carro", "veiculo", "car", "flipcar", "virar"},
+        {"mochila", "backpack", "inventario"},
+        {"beijo", "kiss"},
+        {"lag", "fakelag", "travar"},
+        {"spam", "chatspam", "flood", "chat"},
+        {"teleporte", "teleportar", "teleport"},
+        {"esp", "wallhack", "paredes"},
+        {"hitbox", "hit"},
+        {"tempo", "time", "timestop"},
+        {"sombra", "sombras", "shader", "shaders", "luz", "grafico", "graficos"},
+        {"emote", "emotes", "danca", "dancar", "dance"},
+        {"antitapa", "antifling", "antipain", "pain", "tapa", "fling", "flingall"},
+        {"rede", "network", "internet", "ping"},
+        {"creditos", "credito", "credits", "criadores"},
+        {"rastro", "rastros", "trail"},
+        {"disco", "discosky", "ceu", "sky"},
+        {"girar", "giro", "spin", "spinbot"},
+        {"ouro", "midas", "gold"},
+        {"kick", "expulsar", "chutar"},
+        {"lancar", "lancamento", "launch"},
+        {"instinto", "instinct", "ultra", "ultrainstinct"},
+    }
+
+    -- "som" da palavra: deixa palavras que se pronunciam parecido com a mesma cara
+    local function fonetica(w)
+        w = w:gsub("ph", "f")
+        w = w:gsub("ch", "x")
+        w = w:gsub("sh", "x")
+        w = w:gsub("ck", "k")
+        w = w:gsub("qu", "k")
+        w = w:gsub("c([eiy])", "s%1")
+        w = w:gsub("c", "k")
+        w = w:gsub("q", "k")
+        w = w:gsub("z", "s")
+        w = w:gsub("x", "s")
+        w = w:gsub("y", "i")
+        w = w:gsub("w", "v")
+        w = w:gsub("h", "")
+        local n
+        repeat -- letra repetida vira uma só ("aimbott" -> "aimbot")
+            w, n = w:gsub("(%a)%1", "%1")
+        until n == 0
+        return w
+    end
+
+    -- quantas letras de diferença (trocada, faltando, sobrando ou duas letras invertidas)
+    local function distancia(a, b, max)
+        local la, lb = string.len(a), string.len(b)
+        if math.abs(la - lb) > max then return max + 1 end
+        if la == 0 then return lb end
+        if lb == 0 then return la end
+        local d = {}
+        for i = 0, la do d[i] = {[0] = i} end
+        for j = 0, lb do d[0][j] = j end
+        for i = 1, la do
+            local ai = a:byte(i)
+            for j = 1, lb do
+                local bj = b:byte(j)
+                local v = math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (ai == bj and 0 or 1))
+                if i > 1 and j > 1 and ai == b:byte(j-1) and a:byte(i-1) == bj then
+                    v = math.min(v, d[i-2][j-2] + 1)
+                end
+                d[i][j] = v
+            end
+        end
+        return d[la][lb]
+    end
+
+    -- quantos erros aceita, conforme o tamanho da palavra digitada
+    local function tolerancia(n)
+        if n <= 2 then return 0 end
+        if n <= 5 then return 1 end
+        if n <= 8 then return 2 end
+        return 3
+    end
+
+    -- nota de uma palavra digitada (c) contra uma palavra do texto (t), as duas já no "som"
+    local function notaPalavra(c, t)
+        if c == t then return 2.5 end
+        local n = #c
+        if n >= 2 and t:sub(1, n) == c then return 2 end
+        if n >= 3 and t:find(c, 1, true) then return 1 end
+        local tol = tolerancia(n)
+        if tol == 0 then return 0 end
+        local melhor = 0
+        local d = distancia(c, t, tol)
+        if d <= tol then melhor = 0.95 - 0.2 * d end
+        if n >= 3 and #t > n then -- digitou só o começo da palavra e ainda errou uma letra
+            local dp = distancia(c, t:sub(1, n), tol)
+            if dp <= tol and 0.8 - 0.2 * dp > melhor then melhor = 0.8 - 0.2 * dp end
+        end
+        return melhor
+    end
+
+    local GRUPOS = {}
+    for _, g in ipairs(SINONIMOS) do
+        local fg = {}
+        for _, w in ipairs(g) do table.insert(fg, fonetica(normalizar(w))) end
+        table.insert(GRUPOS, fg)
+    end
+
+    -- prepara o que foi digitado: cada palavra + as palavras parecidas dos grupos
+    local function prepararConsulta(termo)
+        local consulta = {}
+        for w in normalizar(termo):gmatch("%w+") do
+            local f = fonetica(w)
+            local cands = {{f, 1}}
+            if #w >= 3 then -- palavras curtas demais não puxam sinônimos
+                for _, g in ipairs(GRUPOS) do
+                    local casa = false
+                    for _, gw in ipairs(g) do
+                        if notaPalavra(f, gw) >= 0.7 then casa = true; break end
+                    end
+                    if casa then
+                        for _, gw in ipairs(g) do table.insert(cands, {gw, 0.85}) end
+                    end
+                end
+            end
+            table.insert(consulta, cands)
+        end
+        if #consulta == 0 then return nil end
+        return consulta
+    end
+
+    -- nota de um texto da GUI contra o que foi digitado (todas as palavras digitadas precisam combinar)
+    local function pontuarInteligente(texto, consulta)
+        if texto == nil or texto == "" then return 0 end
+        local t = normalizar(texto)
+        local palavras = {}
+        for w in t:gmatch("%w+") do table.insert(palavras, fonetica(w)) end
+        if #palavras == 0 then return 0 end
+        local junto = table.concat(palavras) -- pra achar palavra colada ("flingaura")
+        local total = 0
+        for _, cands in ipairs(consulta) do
+            local melhor = 0
+            for _, cand in ipairs(cands) do
+                local c, peso = cand[1], cand[2]
+                for _, w in ipairs(palavras) do
+                    local n = notaPalavra(c, w) * peso
+                    if n > melhor then melhor = n end
+                end
+                if #c >= 4 and junto:find(c, 1, true) and peso > melhor then melhor = peso end
+            end
+            if melhor == 0 then return 0 end
+            total = total + melhor
+        end
+        return total / #consulta
+    end
+
+    -- varre as abas e os toggles e devolve: número da aba, se ela já está aberta, e o texto (toggle) achado dentro dela (ou nil)
+    -- pontuarFn(texto) dá a nota de cada texto
+    local function varrer(pontuarFn)
         local melhorI, melhorEl, melhorNota = nil, nil, 0
         for i, btn in ipairs(tabs) do
             local cont = tabContainers[i]
-            local notaAba = pontuar(btn.Text, termo)
+            local notaAba = pontuarFn(btn.Text)
             local notaEl, el = 0, nil
             for _, d in ipairs(cont:GetDescendants()) do
                 if d:IsA("TextLabel") or d:IsA("TextButton") then
-                    local n = pontuar(d.Text, termo)
+                    local n = pontuarFn(d.Text)
                     if n > notaEl then notaEl, el = n, d end -- empate: fica o primeiro
                 end
             end
@@ -1442,6 +1424,15 @@ do
         end
         if not melhorI then return nil, false, nil end
         return melhorI, tabContainers[melhorI].Visible, melhorEl
+    end
+
+    -- busca normal primeiro; se não achar nada, entra a busca inteligente
+    local function buscar(termo)
+        local i, aberta, el = varrer(function(t) return pontuar(t, termo) end)
+        if i or not BUSCA_INTELIGENTE then return i, aberta, el end
+        local consulta = prepararConsulta(termo)
+        if not consulta then return nil, false, nil end
+        return varrer(function(t) return pontuarInteligente(t, consulta) end)
     end
 
     -- ---------- "dedo" que toca nas abas e nos toggles ----------
@@ -1724,14 +1715,6 @@ do
             idBusca += 1
             esconderDedo()
             Caixa:ReleaseFocus()
-        end
-    end)
-
-    -- arrastou a janela no meio da animação? cancela o dedo (ele apontaria pro lugar antigo)
-    Main:GetPropertyChangedSignal("Position"):Connect(function()
-        if Dedo.Visible or destaque then
-            idBusca += 1
-            esconderDedo()
         end
     end)
 end
