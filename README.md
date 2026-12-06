@@ -9699,3 +9699,288 @@ task.spawn(function()
         end
     end
 end)
+
+-- ==========================================================
+-- MÓDULO: SALVAR TUDO (sem aba)
+-- Cola no FINAL do script mãe (depois do módulo de paletas).
+-- Lembra sozinho, no Delta:
+--   * toggles ligados/desligados
+--   * texto das caixas (ex.: quantidade de cliques)
+--   * posição da GUI
+-- A paleta de cores continua sendo salva pelo módulo de paletas.
+-- Tudo fica no arquivo NERO_config.txt (pra zerar tudo, apague ele).
+-- Obs.: supõe que os toggles começam DESLIGADOS quando o script abre.
+-- ==========================================================
+task.spawn(function()
+    task.wait(0.3)
+
+    -- >>> AJUSTES: mexa só aqui <<<
+    local ARQUIVO           = "NERO_config.txt"
+    local SALVAR_TOGGLES    = true
+    local SALVAR_TEXTOS     = true
+    local SALVAR_POSICAO    = true
+    local SILENCIAR_AVISOS  = true   -- não mostra o aviso de cada toggle ao restaurar
+    local ATRASO            = 0.6    -- espera o script mãe terminar de montar antes de restaurar
+    local ABAS_IGNORADAS    = { "paletas" }                   -- abas que não são lembradas aqui
+    local CAIXAS_IGNORADAS  = { "pesquis", "search", "busc" } -- caixas que NÃO guardam texto (barra de pesquisa)
+    local TOGGLES_IGNORADOS = {}                              -- nomes de toggles a ignorar, ex.: {"Fly"}
+    local RAIZES            = { Gui }                         -- onde procurar caixas de texto (pode por outra ScreenGui aqui)
+
+    -- ==================== BASE ====================
+    local HttpService = game:GetService("HttpService")
+    local dados = { toggles = {}, textos = {} }
+    local restaurando = true
+    local ultimo = {} -- último estado visto de cada toggle
+
+    local function contem(lista, texto)
+        texto = string.lower(texto or "")
+        for _, p in ipairs(lista) do
+            if string.find(texto, string.lower(p), 1, true) then return true end
+        end
+        return false
+    end
+
+    local function igual(lista, texto)
+        texto = string.lower(texto or "")
+        for _, p in ipairs(lista) do
+            if string.lower(p) == texto then return true end
+        end
+        return false
+    end
+
+    -- nome da aba onde o objeto está
+    local function abaDe(inst)
+        for i, c in pairs(tabContainers) do
+            if typeof(c) == "Instance" and inst:IsDescendantOf(c) then
+                return tostring(tabNames[i] or i)
+            end
+        end
+        return "-"
+    end
+
+    local function textoDe(obj)
+        if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Text ~= "" then
+            return obj.Text
+        end
+        return nil
+    end
+
+    -- nome do toggle = texto da linha dele
+    local function nomeDaLinha(linha)
+        local t = textoDe(linha)
+        if t then return t end
+        for _, d in ipairs(linha:GetDescendants()) do
+            local x = textoDe(d)
+            if x then return x end
+        end
+        return nil
+    end
+
+    local function chaveDaLinha(linha)
+        if typeof(linha) ~= "Instance" then return nil end
+        local nome = nomeDaLinha(linha)
+        if not nome then return nil end
+        local aba = abaDe(linha)
+        if contem(ABAS_IGNORADAS, aba) or igual(TOGGLES_IGNORADOS, nome) then return nil end
+        return aba .. "/" .. nome
+    end
+
+    -- ==================== ARQUIVO ====================
+    local function carregar()
+        local ok, txt = pcall(function()
+            if isfile and readfile and isfile(ARQUIVO) then return readfile(ARQUIVO) end
+            return nil
+        end)
+        if not ok or type(txt) ~= "string" or #txt < 2 then return end
+        local ok2, t = pcall(function() return HttpService:JSONDecode(txt) end)
+        if ok2 and type(t) == "table" then
+            dados.toggles = type(t.toggles) == "table" and t.toggles or {}
+            dados.textos  = type(t.textos)  == "table" and t.textos  or {}
+            dados.pos     = type(t.pos)     == "table" and t.pos     or nil
+        end
+    end
+
+    local salvarPendente = false
+    local function salvar()
+        if restaurando or salvarPendente then return end
+        salvarPendente = true
+        task.delay(0.5, function()
+            salvarPendente = false
+            pcall(function()
+                if writefile then writefile(ARQUIVO, HttpService:JSONEncode(dados)) end
+            end)
+        end)
+    end
+
+    -- ==================== TOGGLES ====================
+    -- aperta o botão da linha como se fosse o dedo (roda a função original do toggle)
+    local function clicar(linha)
+        local alvos = {}
+        if linha:IsA("GuiButton") then table.insert(alvos, linha) end
+        for _, d in ipairs(linha:GetDescendants()) do
+            if d:IsA("GuiButton") then table.insert(alvos, d) end
+        end
+        for _, b in ipairs(alvos) do
+            local ok, conns = pcall(function() return getconnections(b.MouseButton1Click) end)
+            if ok and conns and #conns > 0 then
+                for _, c in ipairs(conns) do
+                    pcall(function() c:Fire() end)
+                end
+                return true
+            end
+        end
+        for _, b in ipairs(alvos) do
+            if firesignal then
+                local ok = pcall(function() firesignal(b.MouseButton1Click) end)
+                if ok then return true end
+            end
+        end
+        return false
+    end
+
+    -- toda vez que um toggle muda, anota o estado dele
+    if SALVAR_TOGGLES and type(updateToggle) == "function" then
+        local original = updateToggle
+        updateToggle = function(tog, knob, estado, ...)
+            local r = original(tog, knob, estado, ...)
+            pcall(function()
+                local k = chaveDaLinha(tog.Parent)
+                if k then
+                    ultimo[k] = estado and true or false
+                    if not restaurando then
+                        dados.toggles[k] = ultimo[k]
+                        salvar()
+                    end
+                end
+            end)
+            return r
+        end
+    end
+
+    local function restaurarToggles()
+        if not SALVAR_TOGGLES then return 0 end
+        local n = 0
+        local feito = {}
+        for _, cont in pairs(tabContainers) do
+            if typeof(cont) == "Instance" then
+                for _, linha in ipairs(cont:GetChildren()) do
+                    if linha:IsA("GuiObject") then
+                        local k = chaveDaLinha(linha)
+                        if k and not feito[k] and dados.toggles[k] == true then
+                            feito[k] = true
+                            ultimo[k] = nil
+                            if clicar(linha) then
+                                task.wait(0.05)
+                                -- se o toggle já nascia ligado e desligou, aperta de novo
+                                if ultimo[k] == false then clicar(linha) end
+                                n = n + 1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return n
+    end
+
+    -- ==================== CAIXAS DE TEXTO ====================
+    local vistos = {}
+    local registradas = {}
+
+    local function registrarCaixa(tb)
+        if registradas[tb] or not SALVAR_TEXTOS then return end
+        if tb:GetAttribute("NaoSalvar") then return end
+        if contem(CAIXAS_IGNORADAS, tb.Name .. " " .. tb.PlaceholderText) then return end
+        registradas[tb] = true
+
+        local base = abaDe(tb) .. "/" .. tb.Name .. "/" .. tb.PlaceholderText
+        vistos[base] = (vistos[base] or 0) + 1
+        local k = base .. "#" .. vistos[base]
+
+        local salvo = dados.textos[k]
+        if type(salvo) == "string" then
+            pcall(function() tb.Text = salvo end)
+        end
+
+        tb.FocusLost:Connect(function()
+            dados.textos[k] = tb.Text
+            salvar()
+        end)
+    end
+
+    -- ==================== POSIÇÃO DA GUI ====================
+    local function naTela(frame)
+        local cam = workspace.CurrentCamera
+        if not cam then return true end
+        local vp = cam.ViewportSize
+        local c = frame.AbsolutePosition + frame.AbsoluteSize / 2
+        return c.X > 0 and c.Y > 0 and c.X < vp.X and c.Y < vp.Y
+    end
+
+    local function vigiarPosicao()
+        if not SALVAR_POSICAO or typeof(Main) ~= "Instance" then return end
+        local contador = 0
+        Main:GetPropertyChangedSignal("Position"):Connect(function()
+            if restaurando then return end
+            contador = contador + 1
+            local meu = contador
+            task.delay(1.2, function()
+                if meu ~= contador then return end -- ainda está arrastando
+                if not Main.Visible or not naTela(Main) then return end
+                local p = Main.Position
+                dados.pos = { p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset }
+                salvar()
+            end)
+        end)
+    end
+
+    local function restaurarPosicao()
+        if not SALVAR_POSICAO or not dados.pos or typeof(Main) ~= "Instance" then return end
+        local p = dados.pos
+        if #p < 4 then return end
+        local antes = Main.Position
+        local ok = pcall(function()
+            Main.Position = UDim2.new(p[1], p[2], p[3], p[4])
+        end)
+        if ok then
+            task.wait(0.1)
+            -- se ficou fora da tela (ex.: tela girou), volta pro lugar de antes
+            if Main.Visible and not naTela(Main) then Main.Position = antes end
+        end
+    end
+
+    -- ==================== LIGA TUDO ====================
+    carregar()
+
+    for _, raiz in ipairs(RAIZES) do
+        if typeof(raiz) == "Instance" then
+            for _, d in ipairs(raiz:GetDescendants()) do
+                if d:IsA("TextBox") then pcall(registrarCaixa, d) end
+            end
+            raiz.DescendantAdded:Connect(function(d)
+                if d:IsA("TextBox") then
+                    task.defer(function() pcall(registrarCaixa, d) end)
+                end
+            end)
+        end
+    end
+
+    vigiarPosicao()
+    task.wait(ATRASO)
+
+    local avisoOriginal = Notify
+    local silenciado = false
+    if SILENCIAR_AVISOS then
+        silenciado = pcall(function() Notify = function() end end)
+    end
+    local ok, qtd = pcall(restaurarToggles)
+    if silenciado then pcall(function() Notify = avisoOriginal end) end
+
+    pcall(restaurarPosicao)
+    restaurando = false
+
+    if ok and qtd and qtd > 0 and type(Notify) == "function" then
+        pcall(Notify, "Configurações restauradas")
+    end
+end)
+
