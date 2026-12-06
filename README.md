@@ -10087,4 +10087,303 @@ task.spawn(function()
         end
     end)
 end)
+-- ==========================================================
+task.spawn(function()
+    -- foto das cores ORIGINAIS (tem que vir antes de qualquer espera,
+    -- antes do módulo de paletas trocar alguma coisa)
+    local PAPEIS = {"bg", "surface", "tabBg", "primary", "text", "subtext", "premium", "premiumBg"}
+    local ORIG = {}
+    for _, papel in ipairs(PAPEIS) do ORIG[papel] = C[papel] end
+
+    -- >>> AJUSTES: mexa só aqui <<<
+    local MODO            = "forcar" -- "forcar": todo destaque vira a cor da paleta | "girar": gira o matiz e mantém a variedade
+    local JANELA          = 10       -- segundos de olho aberto depois de ligar um toggle
+    local PASSADO         = 3        -- também pega GUIs criadas até X segundos ANTES do toggle avisar
+    local ALVOS_EXTRA     = {}       -- nomes de ScreenGui que sempre recebem o filtro, ex.: {"AutoClick", "BarraVida"}
+    local NOMES_IGNORADOS = { "Roblox", "Prompt", "Purchase", "TopBar", "Chat", "Emote" } -- GUIs do próprio Roblox
+    local ABAS_IGNORADAS  = { "paletas" } -- toggles dessas abas não abrem a janela
+    local SAT_MIN         = 0.20     -- abaixo disso a cor é considerada cinza
+    local ESCURO_MAX      = 0.32     -- abaixo disso a cor é considerada fundo escuro
+    local TINGIR_CINZAS   = true
+
+    local Players = game:GetService("Players")
+
+    -- ==================== AJUDANTES ====================
+    local function chave(c)
+        return string.format("%d_%d_%d", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+    end
+
+    local function contem(lista, texto)
+        texto = string.lower(tostring(texto or ""))
+        for _, p in ipairs(lista) do
+            if string.find(texto, string.lower(p), 1, true) then return true end
+        end
+        return false
+    end
+
+    local function igual(lista, texto)
+        texto = string.lower(tostring(texto or ""))
+        for _, p in ipairs(lista) do
+            if string.lower(p) == texto then return true end
+        end
+        return false
+    end
+
+    -- ==================== O FILTRO ====================
+    local P = {}
+    local identidade = true
+    local ultimaAssinatura = ""
+
+    local hO, sO, vO = ORIG.primary:ToHSV()
+    sO = math.max(sO, 0.2)
+    vO = math.max(vO, 0.2)
+
+    local function assinaturaPaleta()
+        local t = {}
+        for i, papel in ipairs(PAPEIS) do t[i] = chave(C[papel]) end
+        return table.concat(t, ",")
+    end
+
+    -- recalcula os parâmetros do filtro a partir da paleta atual (C.*)
+    local function recalcular()
+        identidade = true
+        for _, papel in ipairs(PAPEIS) do
+            if chave(C[papel]) ~= chave(ORIG[papel]) then identidade = false break end
+        end
+        P.hP, P.sP, P.vP = C.primary:ToHSV()
+        P.hS, P.sS = C.subtext:ToHSV()
+        P.bg, P.surface = C.bg, C.surface
+        P.dh = (P.hP - hO) % 1
+        P.escalaS = P.sP / sO
+        P.escalaV = P.vP / vO
+    end
+
+    -- uma cor original entra, a cor filtrada sai
+    local function filtrar(c)
+        if identidade then return c end
+        local h, s, v = c:ToHSV()
+
+        if v < ESCURO_MAX then
+            -- escuro (fundos, cartões): vira fundo -> cartão da paleta, conforme o brilho
+            local t = math.clamp(v / ESCURO_MAX, 0, 1)
+            return P.bg:Lerp(P.surface, t)
+        end
+
+        if s < SAT_MIN then
+            if TINGIR_CINZAS and v < 0.9 then
+                return Color3.fromHSV(P.hS, P.sS, v)
+            end
+            return c -- branco / quase branco continua
+        end
+
+        -- destaque (laranja etc.)
+        local nh
+        if MODO == "girar" then nh = (h + P.dh) % 1 else nh = P.hP end
+        local ns = math.clamp(s * P.escalaS, 0, 1)
+        local nv = math.clamp(v * P.escalaV, 0, 1)
+        return Color3.fromHSV(nh, ns, nv)
+    end
+
+    -- ==================== COR <-> TEXTO (pra comparar sem erro de arredondamento) ====================
+    local function assinatura(v)
+        if typeof(v) == "Color3" then return chave(v) end
+        if typeof(v) == "ColorSequence" then
+            local t = {}
+            for _, kp in ipairs(v.Keypoints) do
+                t[#t + 1] = string.format("%.3f:%s", kp.Time, chave(kp.Value))
+            end
+            return table.concat(t, "|")
+        end
+        return tostring(v)
+    end
+
+    local function filtrarValor(v)
+        if typeof(v) == "Color3" then return filtrar(v) end
+        local novos = {}
+        for _, kp in ipairs(v.Keypoints) do
+            novos[#novos + 1] = ColorSequenceKeypoint.new(kp.Time, filtrar(kp.Value))
+        end
+        return ColorSequence.new(novos)
+    end
+
+    -- ==================== REPINTAR ====================
+    local orig  = setmetatable({}, { __mode = "k" }) -- orig[obj][prop]  = cor que o script deu
+    local nosso = setmetatable({}, { __mode = "k" }) -- nosso[obj][prop] = assinatura da cor que NÓS colocamos
+
+    local function aplicar(inst, prop)
+        local o = orig[inst] and orig[inst][prop]
+        if o == nil then return end
+        local novo = filtrarValor(o)
+        nosso[inst][prop] = assinatura(novo)
+        pcall(function() inst[prop] = novo end)
+    end
+
+    local function observar(inst, prop)
+        orig[inst] = orig[inst] or {}
+        nosso[inst] = nosso[inst] or {}
+        if orig[inst][prop] ~= nil then return end
+        local ok, atual = pcall(function() return inst[prop] end)
+        if not ok then return end
+        orig[inst][prop] = atual
+        inst:GetPropertyChangedSignal(prop):Connect(function()
+            local novoAtual = inst[prop]
+            if assinatura(novoAtual) == nosso[inst][prop] then return end
+            -- o script mudou a cor por conta própria: guarda como nova original e filtra
+            orig[inst][prop] = novoAtual
+            aplicar(inst, prop)
+        end)
+        aplicar(inst, prop)
+    end
+
+    local function propsDe(inst)
+        if inst:IsA("GuiObject") then
+            local l = { "BackgroundColor3" }
+            if inst:IsA("TextLabel") or inst:IsA("TextButton") then
+                table.insert(l, "TextColor3")
+            elseif inst:IsA("TextBox") then
+                table.insert(l, "TextColor3")
+                table.insert(l, "PlaceholderColor3")
+            elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+                table.insert(l, "ImageColor3")
+            elseif inst:IsA("ScrollingFrame") then
+                table.insert(l, "ScrollBarImageColor3")
+            end
+            return l
+        elseif inst:IsA("UIStroke") or inst:IsA("UIGradient") then
+            return { "Color" }
+        end
+        return nil
+    end
+
+    local function tratar(inst)
+        if inst:GetAttribute("NaoRecolorir") then return end
+        local l = propsDe(inst)
+        if not l then return end
+        for _, prop in ipairs(l) do pcall(observar, inst, prop) end
+    end
+
+    local function reaplicarTudo()
+        for inst, props in pairs(orig) do
+            for prop in pairs(props) do
+                pcall(aplicar, inst, prop)
+            end
+        end
+    end
+
+    -- vê se a paleta mudou; se mudou, repinta tudo que já está sob o filtro
+    local function verificarPaleta()
+        local a = assinaturaPaleta()
+        if a ~= ultimaAssinatura then
+            ultimaAssinatura = a
+            recalcular()
+            reaplicarTudo()
+        end
+    end
+
+    -- ==================== ALVOS (GUIs dos scripts externos) ====================
+    local registradas = setmetatable({}, { __mode = "k" })
+
+    local function registrarGui(raiz)
+        if typeof(raiz) ~= "Instance" or registradas[raiz] or raiz == Gui then return end
+        if raiz:GetAttribute("NaoRecolorir") then return end
+        registradas[raiz] = true
+        verificarPaleta()
+        for _, d in ipairs(raiz:GetDescendants()) do pcall(tratar, d) end
+        raiz.DescendantAdded:Connect(function(d)
+            task.defer(function() pcall(tratar, d) end)
+        end)
+    end
+
+    local recentes = {}  -- ScreenGuis que apareceram há pouco (caso o toggle avise só depois)
+    local janelaAte = 0
+
+    local function candidato(f)
+        return typeof(f) == "Instance" and f ~= Gui and f:IsA("ScreenGui")
+            and not f:GetAttribute("NaoRecolorir")
+            and not contem(NOMES_IGNORADOS, f.Name)
+    end
+
+    local function aoAparecer(f)
+        if not candidato(f) then return end
+        if igual(ALVOS_EXTRA, f.Name) or os.clock() <= janelaAte then
+            task.defer(registrarGui, f)
+            return
+        end
+        local agora = os.clock()
+        table.insert(recentes, { inst = f, t = agora })
+        for i = #recentes, 1, -1 do
+            if agora - recentes[i].t > PASSADO + 2 then table.remove(recentes, i) end
+        end
+    end
+
+    local function abaIgnorada(tog)
+        for i, c in pairs(tabContainers) do
+            if typeof(c) == "Instance" and tog:IsDescendantOf(c) then
+                return contem(ABAS_IGNORADAS, tabNames[i])
+            end
+        end
+        return false
+    end
+
+    -- quando um toggle é LIGADO, abre a janela de olho aberto
+    if type(updateToggle) == "function" then
+        local original = updateToggle
+        updateToggle = function(tog, knob, estado, ...)
+            local r = original(tog, knob, estado, ...)
+            if estado then
+                pcall(function()
+                    if abaIgnorada(tog) then return end
+                    local agora = os.clock()
+                    janelaAte = agora + JANELA
+                    for _, rec in ipairs(recentes) do
+                        if agora - rec.t <= PASSADO and rec.inst.Parent then
+                            task.defer(registrarGui, rec.inst)
+                        end
+                    end
+                end)
+            end
+            return r
+        end
+    end
+
+    -- onde as GUIs dos scripts costumam aparecer
+    local raizes = {}
+    local function addRaiz(r)
+        if typeof(r) == "Instance" and not table.find(raizes, r) then table.insert(raizes, r) end
+    end
+    addRaiz(Gui.Parent)
+    pcall(function() addRaiz(Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")) end)
+    pcall(function() if gethui then addRaiz(gethui()) end end)
+    pcall(function() addRaiz(game:GetService("CoreGui")) end)
+
+    for _, r in ipairs(raizes) do
+        pcall(function()
+            r.ChildAdded:Connect(aoAparecer)
+            for _, f in ipairs(r:GetChildren()) do
+                if candidato(f) and igual(ALVOS_EXTRA, f.Name) then
+                    task.defer(registrarGui, f)
+                end
+            end
+        end)
+    end
+
+    -- ==================== LIGA TUDO ====================
+    ultimaAssinatura = assinaturaPaleta()
+    recalcular()
+
+    task.spawn(function()
+        while true do
+            task.wait(0.25)
+            pcall(verificarPaleta)
+        end
+    end)
+
+    -- plano B: dentro de um script externo, depois de criar a ScreenGui, dá pra chamar:
+    --   if getgenv().NERO_FiltrarGui then getgenv().NERO_FiltrarGui(minhaScreenGui) end
+    pcall(function()
+        getgenv().NERO_FiltrarGui = function(gui)
+            pcall(registrarGui, gui)
+        end
+    end)
+end)
 
