@@ -17,7 +17,6 @@
 --  * Status do canto superior direito proporcional à tela, com
 --    halo no ponto e linha brilhante igual à foto
 --==========================================================
-do
 local Players      = game:GetService("Players")
 local TS           = game:GetService("TweenService")
 local TextService  = game:GetService("TextService")
