@@ -965,7 +965,7 @@ TabFrame.Active = false
 TabFrame.Selectable = false
 
 local tabs = {}
-local tabNames = {"HUNTERS", "MAYHEM", "Teleporte", "VISUAIS", "CRÉDITOS", "NEXUS", "OMNIVERSE", "CATACLYSM", "MATRIX", "MIRAGE", "OVERDRIVE", "NETWORK", "shaders"}
+local tabNames = {"HUNTERS", "MAYHEM", "Teleporte", "VISUAIS", "CRÉDITOS", "NEXUS", "OMNIVERSE", "CATACLYSM", "MATRIX", "MIRAGE", "OVERDRIVE", "NETWORK", "SHADERS", "PALETAS"}
 local tabContainers = {}
 
 local tabBtnHeight = 30
@@ -9356,4 +9356,346 @@ task.spawn(function()
 			end
 		end)
 	end
+end)
+-- ==========================================================
+-- MÓDULO: PALETAS DE CORES (ABA 14 - PALETAS)
+-- Cola esse bloco no FINAL do script mãe (depois dos outros módulos).
+-- Ele mesmo cria a aba "PALETAS" (não precisa mexer no tabNames).
+-- Troca a cor da GUI inteira E o fundo, e lembra a paleta escolhida.
+-- ==========================================================
+task.spawn(function()
+    task.wait(0.1)
+
+    -- >>> AJUSTES: mexa só aqui <<<
+    local NOME_ABA = "PALETAS"
+    local ARQUIVO  = "NERO_paleta.txt" -- onde lembra a paleta (só funciona se o executor tiver writefile)
+
+    -- ==================== BASE ====================
+    local PAPEIS = {"bg", "surface", "tabBg", "primary", "text", "subtext", "premium", "premiumBg"}
+
+    -- chave de texto de uma cor (cor não serve de chave direto na tabela)
+    local function chave(c)
+        return string.format("%d_%d_%d", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+    end
+
+    -- paleta ORIGINAL = exatamente as cores que a GUI tem agora (antes de qualquer troca)
+    local ORIGINAL = { id = "original", nome = "Original" }
+    local PADRAO_CHAVE = {}
+    for _, papel in ipairs(PAPEIS) do
+        ORIGINAL[papel] = C[papel]
+        PADRAO_CHAVE[chave(C[papel])] = papel
+    end
+
+    -- garante que nenhuma cor se repete dentro da paleta e que nenhuma é igual à cor
+    -- ORIGINAL de OUTRO papel (senão a troca poderia confundir um papel com outro)
+    local function ajustar(c)
+        local r, g, b = math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)
+        if b < 255 then b = b + 1 else b = b - 1 end
+        return Color3.fromRGB(r, g, b)
+    end
+
+    local function sanear(p)
+        local usadas = {}
+        for _, papel in ipairs(PAPEIS) do
+            local c = p[papel]
+            local n = 0
+            while n < 12 do
+                local k = chave(c)
+                local dono = PADRAO_CHAVE[k]
+                if not usadas[k] and (dono == nil or dono == papel) then break end
+                c = ajustar(c)
+                n = n + 1
+            end
+            p[papel] = c
+            usadas[chave(c)] = true
+        end
+        return p
+    end
+
+    local function P(id, nome, bg, surface, tabBg, primary, subtext, premium, premiumBg)
+        return sanear({
+            id = id, nome = nome,
+            bg = Color3.fromRGB(table.unpack(bg)),
+            surface = Color3.fromRGB(table.unpack(surface)),
+            tabBg = Color3.fromRGB(table.unpack(tabBg)),
+            primary = Color3.fromRGB(table.unpack(primary)),
+            text = Color3.fromRGB(255, 255, 255),
+            subtext = Color3.fromRGB(table.unpack(subtext)),
+            premium = Color3.fromRGB(table.unpack(premium)),
+            premiumBg = Color3.fromRGB(table.unpack(premiumBg)),
+        })
+    end
+
+    -- ==================== AS PALETAS ====================
+    --                    id          nome            fundo          cartões        abas           cor principal   subtexto         premium          fundo premium
+    local PALETAS = {
+        ORIGINAL,
+        P("azul",     "Azul Neon",     {0, 5, 16},    {9, 16, 34},   {5, 11, 25},   {20, 125, 255}, {150, 165, 190}, {90, 215, 255},  {0, 11, 26}),
+        P("roxo",     "Roxo Místico",  {7, 0, 13},    {20, 11, 33},  {13, 6, 23},   {150, 60, 235}, {172, 155, 195}, {225, 135, 255}, {17, 6, 27}),
+        P("verde",    "Verde Hacker",  {0, 9, 3},     {9, 22, 12},   {4, 15, 7},    {0, 175, 70},   {150, 188, 162}, {150, 255, 120}, {2, 19, 7}),
+        P("sangue",   "Sangue",        {11, 0, 0},    {28, 9, 9},    {19, 4, 4},    {215, 20, 40},  {192, 155, 155}, {255, 115, 95},  {25, 4, 4}),
+        P("rosa",     "Rosa Neon",     {13, 0, 8},    {32, 9, 21},   {23, 4, 15},   {230, 30, 125}, {192, 152, 172}, {255, 145, 205}, {27, 4, 17}),
+        P("ciano",    "Ciano Gelo",    {0, 9, 11},    {9, 24, 28},   {4, 16, 19},   {0, 160, 180},  {150, 182, 188}, {150, 245, 255}, {2, 21, 25}),
+        P("dourado",  "Dourado Real",  {9, 6, 0},     {26, 21, 8},   {17, 13, 3},   {195, 135, 0},  {188, 177, 148}, {255, 222, 115}, {23, 17, 2}),
+        P("prata",    "Prata",         {6, 6, 8},     {24, 24, 29},  {15, 15, 19},  {110, 116, 135}, {165, 168, 180}, {215, 220, 232}, {19, 19, 24}),
+        P("indigo",   "Índigo",        {4, 5, 18},    {16, 18, 44},  {9, 11, 30},   {85, 95, 235},  {158, 162, 205}, {165, 172, 255}, {10, 12, 34}),
+        P("chumbo",   "Chumbo",        {32, 34, 40},  {48, 51, 59},  {40, 43, 51},  {255, 100, 20}, {185, 188, 198}, {255, 175, 70},  {52, 45, 38}),
+    }
+    local porId = {}
+    for _, p in ipairs(PALETAS) do porId[p.id] = p end
+
+    -- paleta aleatória: parte de uma cor (matiz) e monta o resto combinando
+    local function gerarAleatoria(h)
+        h = h % 1
+        local primary = Color3.fromHSV(h, 0.9, 0.95)
+        local lum = 0.2126 * primary.R + 0.7152 * primary.G + 0.0722 * primary.B
+        if lum > 0.5 then -- cor clara demais (amarelo, ciano...): escurece pro texto branco continuar legível
+            primary = Color3.fromHSV(h, 0.9, 0.95 * 0.5 / lum)
+        end
+        return sanear({
+            id = "aleatoria", nome = "Aleatória", hue = h,
+            bg = Color3.fromHSV(h, 0.75, 0.05),
+            surface = Color3.fromHSV(h, 0.55, 0.12),
+            tabBg = Color3.fromHSV(h, 0.65, 0.08),
+            primary = primary,
+            text = Color3.fromRGB(255, 255, 255),
+            subtext = Color3.fromHSV(h, 0.12, 0.72),
+            premium = Color3.fromHSV((h + 0.06) % 1, 0.55, 1),
+            premiumBg = Color3.fromHSV(h, 0.85, 0.10),
+        })
+    end
+
+    -- ==================== TROCA DE COR ====================
+    local function mapaDe(a, b)
+        local m = {}
+        for _, papel in ipairs(PAPEIS) do m[chave(a[papel])] = b[papel] end
+        return m
+    end
+
+    local function trocar(inst, prop, mapa)
+        local novo = mapa[chave(inst[prop])]
+        if novo then inst[prop] = novo end
+    end
+
+    local function recolorir(inst, mapa)
+        if inst:GetAttribute("NaoRecolorir") then return end -- as bolinhas de amostra da própria aba
+        if inst:IsA("GuiObject") then
+            trocar(inst, "BackgroundColor3", mapa)
+            if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+                trocar(inst, "TextColor3", mapa)
+                if inst:IsA("TextBox") then trocar(inst, "PlaceholderColor3", mapa) end
+            end
+            if inst:IsA("ScrollingFrame") then trocar(inst, "ScrollBarImageColor3", mapa) end
+            if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then trocar(inst, "ImageColor3", mapa) end
+        elseif inst:IsA("UIStroke") then
+            trocar(inst, "Color", mapa)
+        elseif inst:IsA("UIGradient") then
+            local mudou = false
+            local novos = {}
+            for _, kp in ipairs(inst.Color.Keypoints) do
+                local n = mapa[chave(kp.Value)]
+                if n then mudou = true end
+                table.insert(novos, ColorSequenceKeypoint.new(kp.Time, n or kp.Value))
+            end
+            if mudou then inst.Color = ColorSequence.new(novos) end
+        end
+    end
+
+    local atual = ORIGINAL
+    local mapaTarde = nil -- cor ORIGINAL -> cor da paleta atual (pega coisas criadas depois, tipo o dedo da busca)
+
+    local function aplicar(p)
+        -- 1) o que a GUI está usando agora
+        local antiga = {}
+        for _, papel in ipairs(PAPEIS) do antiga[papel] = C[papel] end
+        local mapa = mapaDe(antiga, p)
+
+        -- 2) a tabela de cores do script passa a ser a nova (toggles e abas criados depois já nascem certos)
+        for _, papel in ipairs(PAPEIS) do C[papel] = p[papel] end
+
+        -- 3) repinta tudo que já existe na tela
+        for _, d in ipairs(Gui:GetDescendants()) do
+            pcall(recolorir, d, mapa)
+        end
+
+        if p == ORIGINAL then mapaTarde = nil else mapaTarde = mapaDe(ORIGINAL, p) end
+        atual = p
+    end
+
+    -- qualquer coisa nova que apareça na GUI com a cor ORIGINAL (ex.: onda e moldura da busca) vira a cor da paleta
+    Gui.DescendantAdded:Connect(function(inst)
+        if not mapaTarde then return end
+        task.defer(function()
+            if inst.Parent and mapaTarde then
+                pcall(recolorir, inst, mapaTarde)
+            end
+        end)
+    end)
+
+    -- ==================== LEMBRAR A ESCOLHA ====================
+    local function salvar(p)
+        pcall(function()
+            if writefile then
+                local txt = p.id
+                if p.hue then txt = txt .. "|" .. tostring(p.hue) end
+                writefile(ARQUIVO, txt)
+            end
+        end)
+    end
+
+    local function carregar()
+        local ok, txt = pcall(function()
+            if isfile and readfile and isfile(ARQUIVO) then return readfile(ARQUIVO) end
+            return nil
+        end)
+        if not ok or type(txt) ~= "string" then return nil end
+        local id, extra = txt:match("^([^|]+)|?(.*)$")
+        if not id then return nil end
+        if id == "aleatoria" then
+            local h = tonumber(extra)
+            if h then return gerarAleatoria(h) end
+            return nil
+        end
+        return porId[id]
+    end
+
+    -- ==================== CRIA A ABA 14 (PALETAS) ====================
+    local idx
+    for i, n in ipairs(tabNames) do
+        if n == NOME_ABA then idx = i break end
+    end
+
+    local totalLinhas = #PALETAS + 1 -- + a linha "Aleatória"
+
+    if not idx then
+        idx = #tabNames + 1
+        table.insert(tabNames, NOME_ABA)
+
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, 0, 0, tabBtnHeight)
+        btn.Position = UDim2.new(0, 0, 0, (idx - 1) * (tabBtnHeight + tabBtnGap))
+        btn.BackgroundColor3 = C.tabBg
+        btn.Text = NOME_ABA
+        btn.TextColor3 = C.primary
+        btn.TextSize = 8; btn.Font = Enum.Font.GothamBold
+        btn.ZIndex = 2
+        btn.Parent = TabFrame
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+        local novaCont = Instance.new("ScrollingFrame")
+        novaCont.Size = UDim2.new(1, -130, 1, -40)
+        novaCont.Position = UDim2.new(0, 20, 0, 20)
+        novaCont.BackgroundTransparency = 1
+        novaCont.ScrollBarThickness = 2
+        novaCont.ScrollBarImageColor3 = C.primary
+        novaCont.CanvasSize = UDim2.new(0, 0, 0, totalLinhas * 50 + 10)
+        novaCont.Visible = false
+        novaCont.ZIndex = 1
+        novaCont.Parent = Main
+
+        table.insert(tabs, btn)
+        tabContainers[idx] = novaCont
+
+        btn.MouseButton1Click:Connect(function()
+            SelecionarAba(idx)
+        end)
+
+        TabFrame.CanvasSize = UDim2.new(0, 0, 0, #tabNames * (tabBtnHeight + tabBtnGap))
+    end
+
+    local cont = tabContainers[idx]
+    cont.CanvasSize = UDim2.new(0, 0, 0, totalLinhas * 50 + 10)
+
+    -- ==================== LINHAS (UMA POR PALETA) ====================
+    local linhas = {}
+
+    local function marcar(id)
+        for _, l in ipairs(linhas) do
+            updateToggle(l.tog, l.knob, l.id == id)
+        end
+    end
+
+    -- 3 bolinhas de amostra (fundo, cor principal, premium) dentro da linha
+    local function criarAmostras(frame, cores)
+        local bolas = {}
+        for k = 1, 3 do
+            local b = Instance.new("Frame")
+            b:SetAttribute("NaoRecolorir", true)
+            b.Size = UDim2.new(0, 14, 0, 14)
+            b.Position = UDim2.new(0, 112 + (k - 1) * 18, 0, 15)
+            b.BackgroundColor3 = cores[k]
+            b.BorderSizePixel = 0
+            b.Active = false
+            b.ZIndex = 2
+            b.Parent = frame
+            Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
+            local s = Instance.new("UIStroke")
+            s:SetAttribute("NaoRecolorir", true)
+            s.Color = Color3.fromRGB(110, 110, 118)
+            s.Thickness = 1
+            s.Transparency = 0.2
+            s.Parent = b
+            bolas[k] = b
+        end
+        return bolas
+    end
+
+    local function escolher(id)
+        local p
+        if id == "aleatoria" then
+            p = gerarAleatoria(math.random())
+        else
+            p = porId[id]
+        end
+        if not p then return end
+        aplicar(p)
+        marcar(id)
+        salvar(p)
+        Notify("Paleta: " .. p.nome)
+        return p
+    end
+
+    for i, p in ipairs(PALETAS) do
+        local tog, knob, btn = createToggle(p.nome, cont, (i - 1) * 50)
+        criarAmostras(tog.Parent, { p.bg, p.primary, p.premium })
+        linhas[#linhas + 1] = { id = p.id, tog = tog, knob = knob }
+        btn.MouseButton1Click:Connect(function()
+            escolher(p.id)
+        end)
+    end
+
+    -- linha "Aleatória": cada toque sorteia uma paleta nova
+    do
+        local tog, knob, btn = createToggle("Aleatória", cont, #PALETAS * 50)
+        local bolas = criarAmostras(tog.Parent, {
+            Color3.fromRGB(255, 80, 80), Color3.fromRGB(80, 255, 120), Color3.fromRGB(90, 140, 255)
+        })
+        linhas[#linhas + 1] = { id = "aleatoria", tog = tog, knob = knob, bolas = bolas }
+        btn.MouseButton1Click:Connect(function()
+            local p = escolher("aleatoria")
+            if p then
+                bolas[1].BackgroundColor3 = p.bg
+                bolas[2].BackgroundColor3 = p.primary
+                bolas[3].BackgroundColor3 = p.premium
+            end
+        end)
+    end
+
+    marcar("original")
+
+    -- ==================== PALETA SALVA (volta do jeito que você deixou) ====================
+    local salva = carregar()
+    if salva and salva ~= ORIGINAL then
+        aplicar(salva)
+        marcar(salva.id)
+        if salva.id == "aleatoria" then
+            for _, l in ipairs(linhas) do
+                if l.id == "aleatoria" and l.bolas then
+                    l.bolas[1].BackgroundColor3 = salva.bg
+                    l.bolas[2].BackgroundColor3 = salva.primary
+                    l.bolas[3].BackgroundColor3 = salva.premium
+                end
+            end
+        end
+    end
 end)
