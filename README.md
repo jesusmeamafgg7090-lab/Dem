@@ -17,6 +17,7 @@
 --  * Status do canto superior direito proporcional à tela, com
 --    halo no ponto e linha brilhante igual à foto
 --==========================================================
+do
 local Players      = game:GetService("Players")
 local TS           = game:GetService("TweenService")
 local TextService  = game:GetService("TextService")
@@ -1823,7 +1824,7 @@ local function findTarget()
     return nil
 end
 
-    
+
 -- ==================== ABA 1: PLAYERS ====================
 local ETog, EKnob, EBtn = createToggle("ESP", tabContainers[1], 0)
 local ATog, AKnob, ABtn = createToggle("Aimbot", tabContainers[1], 48)
@@ -3309,6 +3310,29 @@ FBtn.MouseButton1Click:Connect(function()
     NERO.Fly = not NERO.Fly; updateToggle(FTog, FKnob, NERO.Fly)
     if NERO.Fly then task.spawn(function() pcall(loadstring(game:HttpGet("https://pastebin.com/raw/hbp8FPaX"))()) end) end 
 end)
+
+-- Função de arrastar
+local function makeSmoothDraggable(obj)
+    local dragging, dragInput, dragStart, startPos
+    obj.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, dragStart, startPos = true, input.Position, obj.Position
+            input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+        end
+    end)
+    obj.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+    end)
+    table.insert(NERO.Connections, UIS.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            TS:Create(obj, TweenInfo.new(0.12, Enum.EasingStyle.OutQuad), {Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)}):Play()
+        end
+    end))
+end
+
+makeSmoothDraggable(Main)
+makeSmoothDraggable(NFContainer)
 
 -- MÓDULO BOTÃO VIRTUAL MOBILE (E)
 local ScreenGui = targetParent:FindFirstChild("NERO_HTML")
@@ -9698,6 +9722,8 @@ task.spawn(function()
         end
     end
 end)
+
+
 
 -- ==========================================================
 -- MÓDULO: SALVAR TUDO (sem aba)
