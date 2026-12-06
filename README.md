@@ -788,7 +788,7 @@ end
 if AGUARDAR then run() else task.spawn(run) end
 end
 --==================== FIM DA ABERTURA ====================
-   
+
 -- ==========================================================
 -- NERO FE v20.0 [PREMIUM OMNI EDITION]
 -- Logica Avançada, Adaptador de Jogos Dinâmico e Interface Premium
@@ -1040,7 +1040,125 @@ CloseBtn.TextSize = 18; CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.ZIndex = 100
 CloseBtn.Parent = Main
 
--- ==================== BOTÃO MINIMIZAR ====================
+-- ==========================================================
+-- GUI ARRASTÁVEL
+-- Segure e arraste pelas BORDAS da janela (a faixa de 20px em volta).
+-- Não atrapalha rolar as abas nem os toggles, porque a faixa
+-- fica só na margem, fora das listas.
+-- A janela nunca sai da tela e lembra onde você deixou.
+-- ==========================================================
+do
+    -- >>> AJUSTE: espessura da faixa de arrastar (em pixels) <<<
+    local ARRASTAR_BORDA = 20
+
+    local arrastando = false
+    local entradaAtual = nil
+    local inicioToque = Vector2.new(0, 0)
+    local inicioCentro = Vector2.new(0, 0)
+
+    -- onde está o centro da janela, em pixels
+    local function centroAtual()
+        local p, t = Main.Position, Gui.AbsoluteSize
+        return Vector2.new(p.X.Scale * t.X + p.X.Offset, p.Y.Scale * t.Y + p.Y.Offset)
+    end
+
+    -- põe o centro da janela num lugar, sempre mantendo ela inteira dentro da tela
+    local function aplicarCentro(cx, cy)
+        local t = Gui.AbsoluteSize
+        if t.X <= 0 or t.Y <= 0 then return end
+        local mw, mh = Main.AbsoluteSize.X / 2, Main.AbsoluteSize.Y / 2
+        if t.X > mw * 2 then cx = math.clamp(cx, mw, t.X - mw) else cx = t.X / 2 end
+        if t.Y > mh * 2 then cy = math.clamp(cy, mh, t.Y - mh) else cy = t.Y / 2 end
+        Main.Position = UDim2.new(cx / t.X, 0, cy / t.Y, 0)
+    end
+
+    local function parar()
+        arrastando = false
+        entradaAtual = nil
+    end
+
+    local function comecar(input)
+        if arrastando then return end
+        local tipo = input.UserInputType
+        if tipo ~= Enum.UserInputType.MouseButton1 and tipo ~= Enum.UserInputType.Touch then return end
+        arrastando = true
+        entradaAtual = input
+        inicioToque = Vector2.new(input.Position.X, input.Position.Y)
+        inicioCentro = centroAtual()
+        local con
+        con = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                if entradaAtual == input then parar() end
+                con:Disconnect()
+            end
+        end)
+    end
+
+    local function criarAlca(nome, pos, tam)
+        local f = Instance.new("Frame")
+        f.Name = nome
+        f.BackgroundTransparency = 1
+        f.BorderSizePixel = 0
+        f.Active = true
+        f.Position = pos
+        f.Size = tam
+        f.ZIndex = 3
+        f.Parent = Main
+        f.InputBegan:Connect(comecar)
+    end
+
+    local B = ARRASTAR_BORDA
+    criarAlca("AlcaTopo",  UDim2.new(0, 0, 0, 0),  UDim2.new(1, 0, 0, B))
+    criarAlca("AlcaBaixo", UDim2.new(0, 0, 1, -B), UDim2.new(1, 0, 0, B))
+    criarAlca("AlcaEsq",   UDim2.new(0, 0, 0, 0),  UDim2.new(0, B, 1, 0))
+    criarAlca("AlcaDir",   UDim2.new(1, -B, 0, 0), UDim2.new(0, B, 1, 0))
+
+    UIS.InputChanged:Connect(function(input)
+        if not arrastando then return end
+        local tipo = input.UserInputType
+        if tipo == Enum.UserInputType.MouseMovement then
+            -- soltou o botão fora da janela? então para de arrastar
+            if not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+                parar()
+                return
+            end
+        elseif tipo == Enum.UserInputType.Touch then
+            if input ~= entradaAtual then return end -- só o dedo que começou o arrasto
+        else
+            return
+        end
+        local d = Vector2.new(input.Position.X, input.Position.Y) - inicioToque
+        aplicarCentro(inicioCentro.X + d.X, inicioCentro.Y + d.Y)
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if not arrastando then return end
+        if input == entradaAtual then
+            parar()
+        elseif input.UserInputType == Enum.UserInputType.MouseButton1
+            and entradaAtual and entradaAtual.UserInputType == Enum.UserInputType.MouseButton1 then
+            parar()
+        end
+    end)
+
+    -- minimizou? para o arrasto. Voltou? garante que a janela está dentro da tela
+    -- (ex.: se você girou o celular enquanto ela estava fechada)
+    Main:GetPropertyChangedSignal("Visible"):Connect(function()
+        parar()
+        if Main.Visible then
+            local c = centroAtual()
+            aplicarCentro(c.X, c.Y)
+        end
+    end)
+end
+
+-- ==================== BOTÃO MINIMIZAR (N) ====================
+-- >>> AJUSTES DO BOTÃO N: mexa só aqui <<<
+local N_ESPERA        = 3    -- segundos parado antes de começar a ficar transparente
+local N_TEMPO_SUMIR   = 1.2  -- quanto tempo a animação de ficar transparente leva
+local N_TEMPO_VOLTAR  = 0.2  -- quanto tempo a animação de voltar ao normal leva
+local N_TRANSPARENCIA = 0.8  -- 0 = normal, 1 = invisível (mesmo invisível, o botão continua clicável)
+
 local NFContainer = Instance.new("Frame")
 NFContainer.Size = UDim2.new(0, 50, 0, 50)
 NFContainer.Position = UDim2.new(0, 15, 0, 75)  
@@ -1052,7 +1170,7 @@ Instance.new("UICorner", NFContainer).CornerRadius = UDim.new(0, 25)
 local NFStroke = Instance.new("UIStroke", NFContainer)
 NFStroke.Color = C.primary; NFStroke.Thickness = 1.2  -- Borda mais fina
 NFStroke.Transparency = 0  -- Sem transparência (cor mais forte)
-TS:Create(NFStroke, TweenInfoPulse, {Transparency = 0.3}):Play()
+-- (o pulso antigo da borda foi tirado: ele brigava com o efeito de transparência e causava bug)
 
 local NFBtn = Instance.new("TextButton")
 NFBtn.Size = UDim2.new(1,0,1,0)
@@ -1063,16 +1181,80 @@ NFBtn.TextSize = 20
 NFBtn.Font = Enum.Font.GothamBold
 NFBtn.Parent = NFContainer
 
-CloseBtn.MouseButton1Click:Connect(function()
-    Main.Visible = false
-    NFContainer.Visible = true
-end)
+do
+    local nTweens = {}
+    local nId = 0
+    local nHover = false
 
-NFBtn.MouseButton1Click:Connect(function()
-    Main.Visible = true
-    NFContainer.Visible = false
-    Main.Position = UDim2.new(0.5, 0, 0.5, 0)  
-end)
+    local function nCancelar()
+        for _, t in ipairs(nTweens) do t:Cancel() end
+        nTweens = {}
+    end
+
+    -- anima fundo, borda e letra do N juntos, sempre cancelando a animação anterior
+    local function nIrPara(valor, tempo)
+        nCancelar()
+        local info = TweenInfo.new(tempo, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        nTweens[1] = TS:Create(NFContainer, info, {BackgroundTransparency = valor})
+        nTweens[2] = TS:Create(NFStroke, info, {Transparency = valor})
+        nTweens[3] = TS:Create(NFBtn, info, {TextTransparency = valor})
+        for _, t in ipairs(nTweens) do t:Play() end
+    end
+
+    -- deixa o N normal e agenda ele ficar transparente depois de N_ESPERA segundos
+    local function nAcordar()
+        nId += 1
+        local meuId = nId
+        nIrPara(0, N_TEMPO_VOLTAR)
+        task.delay(N_ESPERA, function()
+            if meuId ~= nId then return end       -- apareceu outra coisa nesse meio tempo
+            if not NFContainer.Visible then return end
+            if nHover then return end             -- mouse em cima: não some
+            nIrPara(N_TRANSPARENCIA, N_TEMPO_SUMIR)
+        end)
+    end
+
+    -- volta tudo ao normal na hora (sem animação) e cancela qualquer contagem
+    local function nResetar()
+        nId += 1
+        nHover = false
+        nCancelar()
+        NFContainer.BackgroundTransparency = 0
+        NFStroke.Transparency = 0
+        NFBtn.TextTransparency = 0
+    end
+
+    -- encostou/clicou no N: acorda (e a abertura da GUI acontece no clique, mesmo transparente)
+    NFBtn.InputBegan:Connect(function(input)
+        local tipo = input.UserInputType
+        if tipo == Enum.UserInputType.MouseButton1 or tipo == Enum.UserInputType.Touch then
+            nAcordar()
+        end
+    end)
+
+    -- no PC: mouse em cima segura o N visível; saiu, começa a contar de novo
+    NFBtn.MouseEnter:Connect(function()
+        nHover = true
+        nAcordar()
+    end)
+    NFBtn.MouseLeave:Connect(function()
+        nHover = false
+        if NFContainer.Visible then nAcordar() end
+    end)
+
+    CloseBtn.MouseButton1Click:Connect(function()
+        Main.Visible = false
+        NFContainer.Visible = true
+        nAcordar()
+    end)
+
+    NFBtn.MouseButton1Click:Connect(function()
+        Main.Visible = true
+        NFContainer.Visible = false
+        nResetar()
+        -- (a janela volta exatamente onde você deixou, sem resetar a posição)
+    end)
+end
 
 -- ==========================================================
 -- BARRA DE PESQUISA + BUSCA ANIMADA (já dentro da GUI)
@@ -1091,6 +1273,9 @@ do
     local CAIXA_L           = 0.300  -- largura da caixa (fração do Main)
     local CAIXA_ALTURA      = 15     -- altura da caixa em pixels
     local PLACEHOLDER       = "Pesquisar..."
+    local COR_PLACEHOLDER   = C.primary                 -- cor do "Pesquisar..." (laranja)
+    local FONTE_TEXTO       = Enum.Font.SourceSansLight -- fonte fina (sem negrito, sem brilho)
+    local TAMANHO_TEXTO     = 13     -- tamanho do texto (essa fonte fina é menor, por isso 13)
     local TEXTO_ALINHAR     = "centro" -- onde o texto fica dentro da caixa: "esquerda", "centro" ou "direita"
     local BUSCA_ANIMADA     = true   -- true = ao digitar, um "dedo" rola e toca na aba certa; false = só troca a aba, sem dedo
     local MOSTRAR_TOGGLE    = true   -- true = depois da aba, o dedo também vai até o toggle e pisca ele (só mostra, NÃO liga)
@@ -1169,10 +1354,12 @@ do
     Caixa.ClearTextOnFocus = false
     Caixa.Text = ""
     Caixa.PlaceholderText = PLACEHOLDER
-    Caixa.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
+    Caixa.PlaceholderColor3 = COR_PLACEHOLDER      -- "Pesquisar..." laranja
     Caixa.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Caixa.Font = Enum.Font.GothamMedium
-    Caixa.TextSize = 10
+    Caixa.Font = FONTE_TEXTO                       -- fonte fina
+    Caixa.TextSize = TAMANHO_TEXTO
+    Caixa.TextTransparency = 0
+    Caixa.TextStrokeTransparency = 1               -- sem contorno/brilho no texto
     Caixa.TextXAlignment = (TEXTO_ALINHAR == "esquerda" and Enum.TextXAlignment.Left)
         or (TEXTO_ALINHAR == "direita" and Enum.TextXAlignment.Right)
         or Enum.TextXAlignment.Center
@@ -1185,6 +1372,9 @@ do
     Borda.Color = LARANJA
     Borda.Thickness = 1
     Borda.Transparency = 0.45
+    -- ESSE era o "bloom": o contorno estava grudado no TEXTO (modo padrão).
+    -- Agora ele contorna só a caixa, e o texto fica limpo.
+    Borda.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     Borda.Parent = Caixa
 
     local Margem = Instance.new("UIPadding")
@@ -1534,6 +1724,14 @@ do
             idBusca += 1
             esconderDedo()
             Caixa:ReleaseFocus()
+        end
+    end)
+
+    -- arrastou a janela no meio da animação? cancela o dedo (ele apontaria pro lugar antigo)
+    Main:GetPropertyChangedSignal("Position"):Connect(function()
+        if Dedo.Visible or destaque then
+            idBusca += 1
+            esconderDedo()
         end
     end)
 end
