@@ -10394,3 +10394,217 @@ task.spawn(function()
         end
     end)
 end)
+
+-- ==================== NERO: NICKS NO ESP (v2) ====================
+-- COLE NO FINAL DO SCRIPT MÃE (depois de tudo).
+--  * Os Nicks só LIGAM quando o ESP normal (o Highlight) já não está mais visível:
+--    jogador pequeno demais na tela (longe) ou sem Highlight.
+--  * O nome tem tamanho FIXO na tela: não encolhe nem some com a distância.
+--  * Junto do nome fica um pontinho marcando onde o jogador está.
+--  * Seus AMIGOS do Roblox ficam em VERDE (nome, ponto e o próprio ESP normal).
+task.spawn(function()
+    task.wait(2)
+
+    if typeof(NERO) ~= "table" then return end
+
+    local Players = game:GetService("Players")
+    local LP = Players.LocalPlayer
+
+    -- ===== AJUSTES =====
+    local PIXELS_MIN           = 12    -- o Nick liga quando o jogador fica com menos de X pixels de altura na tela
+    local TAM_NOME             = 14    -- tamanho FIXO do nome
+    local TAM_PONTO            = 9     -- tamanho do pontinho
+    local ALTURA               = 1.9   -- altura do nome acima da cabeça (studs)
+    local MOSTRAR_USUARIO      = false -- true = mostra "Nick (@usuario)"
+    local AMIGOS_VERDES_NO_ESP = true  -- true = o ESP normal dos amigos também fica verde
+    local VERDE                = Color3.fromRGB(0, 230, 80)
+
+    local BRANCO       = Color3.fromRGB(255, 255, 255)
+    local ALTURA_CORPO = 5.5           -- altura aproximada de um jogador (studs)
+
+    local nicks = {}      -- [player] = dados do Nick
+    local amigos = {}     -- [UserId] = true/false
+    local proxima = {}    -- [UserId] = quando consultar de novo
+    local consultando = false
+
+    local function corPrincipal()
+        if typeof(C) == "table" and typeof(C.primary) == "Color3" then
+            return C.primary
+        end
+        return Color3.fromRGB(255, 85, 0)
+    end
+
+    local function textoNick(p)
+        if MOSTRAR_USUARIO and p.DisplayName ~= p.Name then
+            return p.DisplayName .. " (@" .. p.Name .. ")"
+        end
+        return p.DisplayName
+    end
+
+    -- consulta de amizade: uma por vez, devagar (não trava e não spamma)
+    local function consultarAmigo(p)
+        if consultando then return end
+        consultando = true
+        task.spawn(function()
+            local ok, r = pcall(function() return LP:IsFriendsWith(p.UserId) end)
+            if ok then
+                amigos[p.UserId] = (r == true)
+                proxima[p.UserId] = os.clock() + 120
+            else
+                proxima[p.UserId] = os.clock() + 15
+            end
+            consultando = false
+        end)
+    end
+
+    -- o ESP normal (Highlight) ainda está visível?
+    local function normalVisivel(char, dist, cam, nickLigado)
+        local hl = char:FindFirstChild("NERO_ESP")
+        if not hl or not hl:IsA("Highlight") or not hl.Enabled then return false end
+        local alt = ALTURA_CORPO * cam.ViewportSize.Y
+            / (2 * math.max(dist, 1) * math.tan(math.rad(cam.FieldOfView) / 2))
+        -- folga pra não ficar piscando na borda
+        local limite = nickLigado and (PIXELS_MIN * 1.25) or PIXELS_MIN
+        return alt >= limite
+    end
+
+    local function destruir(p)
+        local d = nicks[p]
+        if d then
+            nicks[p] = nil
+            if d.gui then pcall(function() d.gui:Destroy() end) end
+        end
+    end
+
+    local function criar(p)
+        local char = p.Character
+        if not char then return nil end
+        local alvo = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+        if not alvo then return nil end
+
+        local d = nicks[p]
+        if d and d.gui and d.gui.Parent == alvo then return d end
+        destruir(p)
+
+        local gui = Instance.new("BillboardGui")
+        gui.Name = "NERO_Nick"
+        gui.Adornee = alvo
+        gui.AlwaysOnTop = true
+        gui.Size = UDim2.fromOffset(240, 60)   -- em pixels: NÃO muda com a distância
+        gui.StudsOffsetWorldSpace = Vector3.new(0, ALTURA, 0)
+        gui.MaxDistance = math.huge
+        gui.LightInfluence = 0
+        gui.Enabled = false                    -- só liga quando o ESP normal sumir
+        gui.Parent = alvo
+
+        local nome = Instance.new("TextLabel")
+        nome.Name = "Nome"
+        nome.AnchorPoint = Vector2.new(0.5, 1)
+        nome.Position = UDim2.new(0.5, 0, 0.5, -6)
+        nome.Size = UDim2.new(1, 0, 0, TAM_NOME + 6)
+        nome.BackgroundTransparency = 1
+        nome.Text = textoNick(p)
+        nome.TextColor3 = BRANCO
+        nome.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        nome.TextStrokeTransparency = 0.2
+        nome.Font = Enum.Font.GothamBold
+        nome.TextSize = TAM_NOME
+        nome.TextScaled = false
+        nome.Parent = gui
+
+        local ponto = Instance.new("Frame")
+        ponto.Name = "Ponto"
+        ponto.AnchorPoint = Vector2.new(0.5, 0.5)
+        ponto.Position = UDim2.new(0.5, 0, 0.5, 0)
+        ponto.Size = UDim2.fromOffset(TAM_PONTO, TAM_PONTO)
+        ponto.BackgroundColor3 = corPrincipal()
+        ponto.BorderSizePixel = 0
+        ponto.Parent = gui
+        Instance.new("UICorner", ponto).CornerRadius = UDim.new(1, 0)
+        local contorno = Instance.new("UIStroke", ponto)
+        contorno.Color = BRANCO
+        contorno.Thickness = 1.5
+
+        d = { gui = gui, alvo = alvo, nome = nome, ponto = ponto, ativo = false, hlVerde = false }
+        nicks[p] = d
+        return d
+    end
+
+    local function limparTudo()
+        for p in pairs(nicks) do
+            destruir(p)
+        end
+    end
+
+    local function atualizar()
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local camPos = cam.CFrame.Position
+        local cor = corPrincipal()
+
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP then
+                if os.clock() >= (proxima[p.UserId] or 0) then
+                    consultarAmigo(p)
+                end
+
+                local d = criar(p)
+                if d and d.alvo and d.alvo.Parent then
+                    local char = p.Character
+                    local amigo = amigos[p.UserId] == true
+                    local dist = (camPos - d.alvo.Position).Magnitude
+
+                    -- ESP normal dos amigos em verde
+                    local hl = char:FindFirstChild("NERO_ESP")
+                    if hl and hl:IsA("Highlight") then
+                        if AMIGOS_VERDES_NO_ESP and amigo then
+                            if hl.FillColor ~= VERDE then hl.FillColor = VERDE end
+                            d.hlVerde = true
+                        elseif d.hlVerde then
+                            hl.FillColor = cor
+                            d.hlVerde = false
+                        end
+                    end
+
+                    -- Nick liga só quando o normal já não está visível (e o jogador está vivo)
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    local vivo = (not hum) or hum.Health > 0
+                    local ativo = not normalVisivel(char, dist, cam, d.ativo)
+                    d.ativo = ativo
+                    local mostrar = ativo and vivo
+                    if d.gui.Enabled ~= mostrar then d.gui.Enabled = mostrar end
+
+                    -- cores: amigo = verde
+                    local corNome = amigo and VERDE or BRANCO
+                    local corPonto = amigo and VERDE or cor
+                    if d.nome.TextColor3 ~= corNome then d.nome.TextColor3 = corNome end
+                    if d.ponto.BackgroundColor3 ~= corPonto then d.ponto.BackgroundColor3 = corPonto end
+
+                    local txt = textoNick(p)
+                    if d.nome.Text ~= txt then d.nome.Text = txt end
+                end
+            end
+        end
+
+        -- limpa quem saiu do jogo
+        for p in pairs(nicks) do
+            if p.Parent ~= Players then
+                destruir(p)
+            end
+        end
+    end
+
+    local estavaLigado = false
+    while true do
+        task.wait(0.1)
+        pcall(function()
+            if NERO.ESP then
+                estavaLigado = true
+                atualizar()
+            elseif estavaLigado then
+                estavaLigado = false
+                limparTudo()
+            end
+        end)
+    end
+end)
