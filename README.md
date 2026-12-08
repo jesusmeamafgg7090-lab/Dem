@@ -1040,7 +1040,13 @@ CloseBtn.TextSize = 18; CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.ZIndex = 100
 CloseBtn.Parent = Main
 
--- ==================== BOTÃO MINIMIZAR ====================
+-- ==================== BOTÃO MINIMIZAR (N) ====================
+-- >>> AJUSTES DO BOTÃO N: mexa só aqui <<<
+local N_ESPERA        = 3    -- segundos parado antes de começar a ficar transparente
+local N_TEMPO_SUMIR   = 1.2  -- quanto tempo a animação de ficar transparente leva
+local N_TEMPO_VOLTAR  = 0.2  -- quanto tempo a animação de voltar ao normal leva
+local N_TRANSPARENCIA = 0.8  -- 0 = normal, 1 = invisível (mesmo invisível, o botão continua clicável)
+
 local NFContainer = Instance.new("Frame")
 NFContainer.Size = UDim2.new(0, 50, 0, 50)
 NFContainer.Position = UDim2.new(0, 15, 0, 75)  
@@ -1052,7 +1058,7 @@ Instance.new("UICorner", NFContainer).CornerRadius = UDim.new(0, 25)
 local NFStroke = Instance.new("UIStroke", NFContainer)
 NFStroke.Color = C.primary; NFStroke.Thickness = 1.2  -- Borda mais fina
 NFStroke.Transparency = 0  -- Sem transparência (cor mais forte)
-TS:Create(NFStroke, TweenInfoPulse, {Transparency = 0.3}):Play()
+-- (o pulso antigo da borda foi tirado: ele brigava com o efeito de transparência e causava bug)
 
 local NFBtn = Instance.new("TextButton")
 NFBtn.Size = UDim2.new(1,0,1,0)
@@ -1063,16 +1069,80 @@ NFBtn.TextSize = 20
 NFBtn.Font = Enum.Font.GothamBold
 NFBtn.Parent = NFContainer
 
-CloseBtn.MouseButton1Click:Connect(function()
-    Main.Visible = false
-    NFContainer.Visible = true
-end)
+do
+    local nTweens = {}
+    local nId = 0
+    local nHover = false
 
-NFBtn.MouseButton1Click:Connect(function()
-    Main.Visible = true
-    NFContainer.Visible = false
-    Main.Position = UDim2.new(0.5, 0, 0.5, 0)  
-end)
+    local function nCancelar()
+        for _, t in ipairs(nTweens) do t:Cancel() end
+        nTweens = {}
+    end
+
+    -- anima fundo, borda e letra do N juntos, sempre cancelando a animação anterior
+    local function nIrPara(valor, tempo)
+        nCancelar()
+        local info = TweenInfo.new(tempo, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        nTweens[1] = TS:Create(NFContainer, info, {BackgroundTransparency = valor})
+        nTweens[2] = TS:Create(NFStroke, info, {Transparency = valor})
+        nTweens[3] = TS:Create(NFBtn, info, {TextTransparency = valor})
+        for _, t in ipairs(nTweens) do t:Play() end
+    end
+
+    -- deixa o N normal e agenda ele ficar transparente depois de N_ESPERA segundos
+    local function nAcordar()
+        nId += 1
+        local meuId = nId
+        nIrPara(0, N_TEMPO_VOLTAR)
+        task.delay(N_ESPERA, function()
+            if meuId ~= nId then return end       -- apareceu outra coisa nesse meio tempo
+            if not NFContainer.Visible then return end
+            if nHover then return end             -- mouse em cima: não some
+            nIrPara(N_TRANSPARENCIA, N_TEMPO_SUMIR)
+        end)
+    end
+
+    -- volta tudo ao normal na hora (sem animação) e cancela qualquer contagem
+    local function nResetar()
+        nId += 1
+        nHover = false
+        nCancelar()
+        NFContainer.BackgroundTransparency = 0
+        NFStroke.Transparency = 0
+        NFBtn.TextTransparency = 0
+    end
+
+    -- encostou/clicou no N: acorda (e a abertura da GUI acontece no clique, mesmo transparente)
+    NFBtn.InputBegan:Connect(function(input)
+        local tipo = input.UserInputType
+        if tipo == Enum.UserInputType.MouseButton1 or tipo == Enum.UserInputType.Touch then
+            nAcordar()
+        end
+    end)
+
+    -- no PC: mouse em cima segura o N visível; saiu, começa a contar de novo
+    NFBtn.MouseEnter:Connect(function()
+        nHover = true
+        nAcordar()
+    end)
+    NFBtn.MouseLeave:Connect(function()
+        nHover = false
+        if NFContainer.Visible then nAcordar() end
+    end)
+
+    CloseBtn.MouseButton1Click:Connect(function()
+        Main.Visible = false
+        NFContainer.Visible = true
+        nAcordar()
+    end)
+
+    NFBtn.MouseButton1Click:Connect(function()
+        Main.Visible = true
+        NFContainer.Visible = false
+        nResetar()
+        Main.Position = UDim2.new(0.5, 0, 0.5, 0)  
+    end)
+end
 
 -- ==========================================================
 -- BARRA DE PESQUISA + BUSCA ANIMADA (já dentro da GUI)
@@ -1091,6 +1161,9 @@ do
     local CAIXA_L           = 0.300  -- largura da caixa (fração do Main)
     local CAIXA_ALTURA      = 15     -- altura da caixa em pixels
     local PLACEHOLDER       = "Pesquisar..."
+    local COR_PLACEHOLDER   = C.primary                 -- cor do "Pesquisar..." (laranja)
+    local FONTE_TEXTO       = Enum.Font.SourceSansLight -- fonte fina (sem negrito, sem brilho)
+    local TAMANHO_TEXTO     = 13     -- tamanho do texto (essa fonte fina é menor, por isso 13)
     local TEXTO_ALINHAR     = "centro" -- onde o texto fica dentro da caixa: "esquerda", "centro" ou "direita"
     local BUSCA_ANIMADA     = true   -- true = ao digitar, um "dedo" rola e toca na aba certa; false = só troca a aba, sem dedo
     local MOSTRAR_TOGGLE    = true   -- true = depois da aba, o dedo também vai até o toggle e pisca ele (só mostra, NÃO liga)
@@ -1170,10 +1243,12 @@ do
     Caixa.ClearTextOnFocus = false
     Caixa.Text = ""
     Caixa.PlaceholderText = PLACEHOLDER
-    Caixa.PlaceholderColor3 = Color3.fromRGB(120, 120, 120)
+    Caixa.PlaceholderColor3 = COR_PLACEHOLDER      -- "Pesquisar..." laranja
     Caixa.TextColor3 = Color3.fromRGB(255, 255, 255)
-    Caixa.Font = Enum.Font.GothamMedium
-    Caixa.TextSize = 10
+    Caixa.Font = FONTE_TEXTO                       -- fonte fina
+    Caixa.TextSize = TAMANHO_TEXTO
+    Caixa.TextTransparency = 0
+    Caixa.TextStrokeTransparency = 1               -- sem contorno/brilho no texto
     Caixa.TextXAlignment = (TEXTO_ALINHAR == "esquerda" and Enum.TextXAlignment.Left)
         or (TEXTO_ALINHAR == "direita" and Enum.TextXAlignment.Right)
         or Enum.TextXAlignment.Center
@@ -1186,6 +1261,9 @@ do
     Borda.Color = LARANJA
     Borda.Thickness = 1
     Borda.Transparency = 0.45
+    -- ESSE era o "bloom": o contorno estava grudado no TEXTO (modo padrão).
+    -- Agora ele contorna só a caixa, e o texto fica limpo.
+    Borda.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     Borda.Parent = Caixa
 
     local Margem = Instance.new("UIPadding")
@@ -1297,7 +1375,7 @@ do
 
     -- quantas letras de diferença (trocada, faltando, sobrando ou duas letras invertidas)
     local function distancia(a, b, max)
-        local la, lb = string.len(a), string.len(b)
+        local la, lb = #a, #b
         if math.abs(la - lb) > max then return max + 1 end
         if la == 0 then return lb end
         if lb == 0 then return la end
@@ -1806,6 +1884,7 @@ local function findTarget()
     end
     return nil
 end
+
 
 
 -- ==================== ABA 1: PLAYERS ====================
