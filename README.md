@@ -10807,3 +10807,374 @@ task.spawn(function()
         end)
     end
 end)
+-- ==========================================================
+-- MEMÓRIA DAS ANIMAÇÕES (NERO) - COLE NO FINAL DE TUDO
+-- Mantém o pacote de Animações ativo mesmo com o toggle
+-- "Animaçoes .v20" desligado, lembra ao renascer e também
+-- ao executar o script de novo (salva em arquivo).
+-- Não cria nenhuma variável fora do task.spawn.
+-- ==========================================================
+task.spawn(function()
+    local ok, err = pcall(function()
+        local Players = game:GetService("Players")
+        local HttpService = game:GetService("HttpService")
+        local lp = Players.LocalPlayer
+        if not lp then return end
+
+        local G = (getgenv and getgenv()) or _G
+
+        -- se executar o script de novo, derruba a versão anterior da memória
+        if G.NERO_ANIM_MEM_LIMPEZA then
+            pcall(G.NERO_ANIM_MEM_LIMPEZA)
+        end
+
+        -- ===== CONFIG =====
+        local ARQUIVO = "NERO_AnimMemoria.json"
+        local PASTAS = {
+            idle = true, pose = true, walk = true, run = true, jump = true,
+            climb = true, fall = true, swim = true, swimidle = true
+        }
+        local LIMITE = 3            -- quantos IDs precisam ser diferentes do padrão pra contar como "pacote"
+        local JANELA_SPAWN = 4      -- segundos depois de nascer em que mudanças são ignoradas (jogo mexendo)
+        local INTERVALO_GUARDIAO = 1.5
+
+        -- ===== ESTADO =====
+        local pacote = nil          -- o que está memorizado: chave -> AnimationId
+        local originais = nil       -- padrão do jogo: chave -> AnimationId
+        local conexoes = {}         -- vigias do Animate atual
+        local conexaoCharAdded = nil
+        local conexaoChar = nil
+        local nascimento = 0
+        local ultimaMudanca = 0
+        local ultimoDisabled = -100
+        local avaliacaoId = 0
+        local gerAplic = 0
+        local vivo = true
+
+        -- ===== AUXILIARES =====
+        local function norm(v)
+            v = tostring(v or "")
+            return v:match("(%d+)%s*$") or v
+        end
+
+        local function copiar(t)
+            local c = {}
+            for k, v in pairs(t) do c[k] = v end
+            return c
+        end
+
+        local function temItens(t)
+            return t ~= nil and next(t) ~= nil
+        end
+
+        local function notificar(msg)
+            pcall(function()
+                if Notify then Notify(msg) end
+            end)
+        end
+
+        -- ===== SALVAR / LER (arquivo + memória da sessão) =====
+        local function persistir()
+            G.NERO_ANIM_MEM_PACOTE = pacote
+            if not writefile then return end
+            pcall(function()
+                local dados = { v = 1 }
+                if pacote then dados.pacote = pacote end
+                writefile(ARQUIVO, HttpService:JSONEncode(dados))
+            end)
+        end
+
+        local function carregar()
+            local achado = nil
+            if isfile and readfile then
+                pcall(function()
+                    if isfile(ARQUIVO) then
+                        local dados = HttpService:JSONDecode(readfile(ARQUIVO))
+                        if type(dados) == "table" and type(dados.pacote) == "table" then
+                            achado = dados.pacote
+                        end
+                    end
+                end)
+            end
+            if not achado and type(G.NERO_ANIM_MEM_PACOTE) == "table" then
+                achado = G.NERO_ANIM_MEM_PACOTE
+            end
+            if not achado then return nil end
+            local limpo = {}
+            for k, v in pairs(achado) do
+                if type(k) == "string" and type(v) == "string" then
+                    limpo[k] = v
+                end
+            end
+            if next(limpo) then return limpo end
+            return nil
+        end
+
+        -- ===== LER / APLICAR O ANIMATE =====
+        local function lerChaves(anim)
+            local t = {}
+            for nome in pairs(PASTAS) do
+                local pasta = anim:FindFirstChild(nome)
+                if pasta then
+                    for _, a in ipairs(pasta:GetChildren()) do
+                        if a:IsA("Animation") then
+                            t[nome .. "/" .. a.Name] = a.AnimationId
+                        end
+                    end
+                end
+            end
+            return t
+        end
+
+        local function contarDiferencas(atual, base)
+            local n = 0
+            for k, v in pairs(atual) do
+                if base[k] ~= nil and norm(v) ~= norm(base[k]) then
+                    n = n + 1
+                end
+            end
+            return n
+        end
+
+        local function estaAplicado(anim)
+            if not temItens(pacote) then return true end
+            local atual = lerChaves(anim)
+            for k, v in pairs(pacote) do
+                if atual[k] ~= nil and norm(atual[k]) ~= norm(v) then
+                    return false
+                end
+            end
+            return true
+        end
+
+        local function aplicarMapa(anim, mapa)
+            local mudou = false
+            for chave, id in pairs(mapa) do
+                local pastaNome, animNome = chave:match("^(.-)/(.+)$")
+                if pastaNome then
+                    local pasta = anim:FindFirstChild(pastaNome)
+                    local a = pasta and pasta:FindFirstChild(animNome)
+                    if a and a:IsA("Animation") and norm(a.AnimationId) ~= norm(id) then
+                        a.AnimationId = id
+                        mudou = true
+                    end
+                end
+            end
+            return mudou
+        end
+
+        -- mesmo truque do módulo: força o Humanoid a reavaliar a animação atual
+        local function empurrar(char)
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 or hum.Sit then return end
+            local estado = hum:GetState()
+            if estado == Enum.HumanoidStateType.Dead or estado == Enum.HumanoidStateType.Seated then return end
+            hum:ChangeState(Enum.HumanoidStateType.RunningNoPhysics)
+            task.wait(0.02)
+            if hum.Parent and hum.Health > 0 then
+                hum:ChangeState(estado)
+            end
+        end
+
+        -- aplica o pacote memorizado em 3 passadas (pra garantir, sem travar)
+        local function reaplicar(char)
+            gerAplic = gerAplic + 1
+            local minha = gerAplic
+            for i = 1, 3 do
+                if i > 1 then task.wait(0.45) end
+                if not vivo or minha ~= gerAplic or lp.Character ~= char or not temItens(pacote) then
+                    return
+                end
+                local anim = char:FindFirstChild("Animate")
+                if anim then
+                    local mudou = false
+                    pcall(function() mudou = aplicarMapa(anim, pacote) end)
+                    if i == 2 or (i == 3 and mudou) then
+                        pcall(empurrar, char)
+                    end
+                end
+            end
+        end
+
+        -- apaga a memória (e opcionalmente volta pro padrão do jogo)
+        local function limparMemoria(restaurar)
+            pacote = nil
+            persistir()
+            if restaurar and originais then
+                local char = lp.Character
+                local anim = char and char:FindFirstChild("Animate")
+                if anim then
+                    pcall(function() aplicarMapa(anim, originais) end)
+                    task.spawn(function() pcall(empurrar, char) end)
+                end
+            end
+            notificar("Memória de animação apagada")
+        end
+
+        -- ===== DECIDE O QUE FAZER QUANDO O ANIMATE MUDA =====
+        local function avaliar()
+            if not vivo or not originais then return end
+            local char = lp.Character
+            local anim = char and char:FindFirstChild("Animate")
+            if not anim then return end
+            if os.clock() - nascimento < JANELA_SPAWN then return end
+
+            -- já está igual ao que foi memorizado: nada a fazer
+            if temItens(pacote) and estaAplicado(anim) then return end
+
+            local atual = lerChaves(anim)
+            if contarDiferencas(atual, originais) >= LIMITE then
+                -- você escolheu um pacote novo no módulo: memoriza
+                pacote = copiar(atual)
+                persistir()
+                notificar("Animação memorizada")
+            elseif temItens(pacote) then
+                if os.clock() - ultimoDisabled < 3 then
+                    -- você desligou pelo módulo (clicou de novo na mesma animação)
+                    limparMemoria(false)
+                else
+                    -- o jogo resetou sozinho: devolve o pacote
+                    task.spawn(reaplicar, char)
+                end
+            end
+        end
+
+        local function agendar()
+            ultimaMudanca = os.clock()
+            avaliacaoId = avaliacaoId + 1
+            local meu = avaliacaoId
+            task.delay(0.4, function()
+                if meu ~= avaliacaoId then return end
+                pcall(avaliar)
+            end)
+        end
+
+        -- ===== VIGIAS DO ANIMATE =====
+        local function limparVigias()
+            for _, c in ipairs(conexoes) do
+                pcall(function() c:Disconnect() end)
+            end
+            conexoes = {}
+        end
+
+        local function vigiarAnimacao(a)
+            if a:IsA("Animation") then
+                table.insert(conexoes, a:GetPropertyChangedSignal("AnimationId"):Connect(agendar))
+            end
+        end
+
+        local function vigiarAnimate(anim)
+            limparVigias()
+            for _, d in ipairs(anim:GetDescendants()) do
+                vigiarAnimacao(d)
+            end
+            table.insert(conexoes, anim.DescendantAdded:Connect(function(d)
+                if d:IsA("Animation") then
+                    vigiarAnimacao(d)
+                    agendar()
+                end
+            end))
+            table.insert(conexoes, anim:GetPropertyChangedSignal("Disabled"):Connect(function()
+                if anim.Disabled then ultimoDisabled = os.clock() end
+            end))
+        end
+
+        -- ===== PREPARA UM ANIMATE (personagem novo ou Animate trocado) =====
+        local function prepararAnimate(char, anim, jaExistia)
+            if jaExistia and type(G.NERO_ANIM_ORIG) == "table"
+                and G.NERO_ANIM_ORIG.lugar == game.PlaceId
+                and type(G.NERO_ANIM_ORIG.chaves) == "table" then
+                -- reexecutou o script no mesmo jogo: o padrão guardado antes é o certo
+                originais = copiar(G.NERO_ANIM_ORIG.chaves)
+            else
+                originais = lerChaves(anim)
+                G.NERO_ANIM_ORIG = { lugar = game.PlaceId, chaves = copiar(originais) }
+            end
+            nascimento = jaExistia and (os.clock() - 100) or os.clock()
+            vigiarAnimate(anim)
+            if temItens(pacote) then
+                task.spawn(reaplicar, char)
+            end
+        end
+
+        local function aoNascer(char, jaExistia)
+            if not vivo then return end
+            local anim = char:WaitForChild("Animate", 15)
+            if not anim or not vivo or lp.Character ~= char then return end
+            anim:WaitForChild("idle", 5)
+            anim:WaitForChild("walk", 5)
+
+            if conexaoChar then
+                pcall(function() conexaoChar:Disconnect() end)
+                conexaoChar = nil
+            end
+            prepararAnimate(char, anim, jaExistia)
+
+            -- se o jogo trocar o Animate no meio da vida, liga tudo de novo
+            conexaoChar = char.ChildAdded:Connect(function(c)
+                if c.Name == "Animate" and vivo and lp.Character == char then
+                    task.spawn(function()
+                        task.wait(0.2)
+                        if vivo and lp.Character == char then
+                            prepararAnimate(char, c, false)
+                        end
+                    end)
+                end
+            end)
+        end
+
+        -- ===== LIGA TUDO =====
+        pacote = carregar()
+        G.NERO_ANIM_MEM_PACOTE = pacote
+
+        conexaoCharAdded = lp.CharacterAdded:Connect(function(char)
+            task.spawn(aoNascer, char, false)
+        end)
+
+        if lp.Character then
+            task.spawn(aoNascer, lp.Character, true)
+        end
+
+        if temItens(pacote) then
+            notificar("Animação restaurada da memória")
+        end
+
+        -- guardião: se o jogo devolver o padrão sem você pedir, ele reaplica o pacote
+        task.spawn(function()
+            while vivo do
+                task.wait(INTERVALO_GUARDIAO)
+                if not vivo then break end
+                pcall(function()
+                    if not temItens(pacote) or not originais then return end
+                    local char = lp.Character
+                    local anim = char and char:FindFirstChild("Animate")
+                    if not anim or anim.Disabled then return end
+                    if os.clock() - nascimento < JANELA_SPAWN then return end
+                    if os.clock() - ultimaMudanca < 2.5 then return end
+                    if os.clock() - ultimoDisabled < 3 then return end
+                    if estaAplicado(anim) then return end
+                    if contarDiferencas(lerChaves(anim), originais) < LIMITE then
+                        reaplicar(char)
+                    end
+                end)
+            end
+        end)
+
+        -- ===== LIMPEZA E COMANDO MANUAL =====
+        G.NERO_ANIM_MEM_LIMPEZA = function()
+            vivo = false
+            limparVigias()
+            if conexaoCharAdded then pcall(function() conexaoCharAdded:Disconnect() end) end
+            if conexaoChar then pcall(function() conexaoChar:Disconnect() end) end
+        end
+
+        -- pra apagar a memória e voltar pro padrão do jogo: getgenv().NERO_ANIM_LIMPAR()
+        G.NERO_ANIM_LIMPAR = function()
+            limparMemoria(true)
+        end
+    end)
+
+    if not ok then
+        warn("[NERO Memória Animações] erro: " .. tostring(err))
+    end
+end)
