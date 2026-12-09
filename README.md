@@ -5979,13 +5979,12 @@ task.spawn(function()
     end)
 end)
         
-   --[[ 
+                
+--[[ 
     Source script taken from: https://github.com/Roblox/creator-docs/blob/main/content/en-us/characters/emotes.md
 
     scriptblox: https://scriptblox.com/script/Universal-Script-7yd7-I-Emote-Script-48024
 ]]
-     
-                 
 
 
 -- ==========================================================
@@ -6003,8 +6002,18 @@ end)
 --     Toggle DESLIGA: fecha tudo, remove os botões extras e (se quiser) volta
 --     a animação do personagem ao normal.
 --   * Rodando sozinho (fora do script mãe) ele liga direto, sem toggle.
+--   * A cor das bordas e do brilho da seleção da roleta acompanha a PALETA do
+--     script mãe (aba PALETAS). Na paleta "Original" fica o laranja de sempre.
 -- ==========================================================
 task.spawn(function()
+    -- NERO: foto da cor principal ORIGINAL do script mãe. Tem que vir antes de qualquer
+    -- espera, antes do módulo de paletas trocar alguma coisa (serve pra saber se a paleta
+    -- atual é a original). Rodando sozinho (sem script mãe) fica nil e nada muda.
+    local COR_PRINCIPAL_ORIG = nil
+    pcall(function()
+        if typeof(C.primary) == "Color3" then COR_PRINCIPAL_ORIG = C.primary end
+    end)
+
     task.wait(0.1)
 
     ----------------------- CONFIG (mexa aqui) -----------------------
@@ -6072,13 +6081,39 @@ task.spawn(function()
         end
     end
 
+    -- ===== NERO: COR DA ROLETA = PALETA DO SCRIPT MÃE =====
+    -- Paleta "Original": continua o laranja de sempre (255, 128, 0).
+    -- Qualquer outra paleta: as bordas e o brilho da seleção usam a cor principal dela.
+    local COR_NERO_PADRAO = Color3.fromRGB(255, 128, 0)
+
+    local function NERO_COR_CHAVE(c)
+        return string.format("%d_%d_%d", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+    end
+
+    local function NERO_COR_TABELA(c)
+        return {math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)}
+    end
+
+    -- a cor que a roleta deve usar agora (lê a paleta do script mãe ao vivo)
+    local function NERO_COR_DA_ROLETA()
+        local ok, atual = pcall(function() return C.primary end)
+        if not ok or typeof(atual) ~= "Color3" or not COR_PRINCIPAL_ORIG then
+            return COR_NERO_PADRAO
+        end
+        if NERO_COR_CHAVE(atual) == NERO_COR_CHAVE(COR_PRINCIPAL_ORIG) then
+            return COR_NERO_PADRAO
+        end
+        return atual
+    end
+
     -- ===== CORPO ORIGINAL DA ROLETA (roleta_nero) =====
     local function NEMO_BODY()
 local NEMO_GEN = NEMO.gen  -- NERO: "geração" desta execução (mudou = foi desligado)
--- NERO: sem notificações + cor laranja das bordas (mude aqui se quiser outro tom)
+-- NERO: sem notificações + cor das bordas e da seleção = a da paleta do script mãe
+-- (na paleta Original é o laranja 255,128,0 de sempre; o tom padrão fica em COR_NERO_PADRAO lá em cima)
 NERO_EMO_NOTIFY = function() end
-NERO_ORANGE = Color3.fromRGB(255, 128, 0)
-NERO_ORANGE_TBL = {255, 128, 0}
+NERO_ORANGE = NERO_COR_DA_ROLETA()
+NERO_ORANGE_TBL = NERO_COR_TABELA(NERO_ORANGE)
 
 if _G.EmotesGUIRunning then
     NERO_EMO_NOTIFY({
@@ -15055,6 +15090,30 @@ if UserInputService.KeyboardEnabled then
         Duration = 10
     })
 end
+
+-- NERO: a cor da roleta acompanha a paleta do script mãe (aba PALETAS), ao vivo.
+-- As bordas se repintam sozinhas no próximo frame; o brilho da seleção da roda precisa do ApplyTheme.
+task.spawn(function()
+    local ultima = NERO_COR_CHAVE(NERO_ORANGE)
+    while NEMO.on and NEMO.gen == NEMO_GEN do
+        task.wait(0.25)
+        local nova = NERO_COR_DA_ROLETA()
+        local chave = NERO_COR_CHAVE(nova)
+        if chave ~= ultima then
+            ultima = chave
+            NERO_ORANGE = nova
+            NERO_ORANGE_TBL = NERO_COR_TABELA(nova)
+            for _ = 1, 10 do
+                if not State.isApplyingTheme then
+                    pcall(function() ApplyTheme(themes[currentThemeName] or themes.Default) end)
+                    break
+                end
+                task.wait(0.1)
+            end
+            pcall(applyOrangeBorders)
+        end
+    end
+end)
 
 -- NERO: se desligaram o toggle durante a montagem, limpa o que sobrou
 if NEMO.gen ~= NEMO_GEN then NEMO_SWEEP() end
