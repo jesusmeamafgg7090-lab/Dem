@@ -11178,3 +11178,101 @@ task.spawn(function()
         warn("[NERO Memória Animações] erro: " .. tostring(err))
     end
 end)
+-- ==========================================================
+-- COORDENADOR CENTRAL (anti-bug entre módulos)
+-- Cole ESSA PARTE PRIMEIRO, antes de qualquer módulo de física
+-- (Fly, TRV, antifling, etc.) no script mãe.
+--
+-- O QUE ISSO RESOLVE:
+-- Hoje cada módulo (TRV, antifling...) cria sua própria conexão
+-- em RunService e mexe na física (CanCollide, Velocity, CFrame)
+-- sem saber o que os outros estão fazendo no MESMO frame. Isso é
+-- a causa mais comum de "andar devagar"/travando quando dois
+-- módulos de física ficam ligados ao mesmo tempo - cada um corrige
+-- o personagem baseado no frame anterior, e os dois ficam
+-- empurrando em direções diferentes.
+--
+-- COMO FUNCIONA:
+-- Em vez de cada módulo criar sua própria conexão, ele chama
+-- Coordenador.registrar(nome, prioridade, funcao). O Coordenador
+-- roda 1 conexão só (Heartbeat), chama cada módulo em ordem de
+-- prioridade (menor número primeiro) e protege cada um com pcall -
+-- um módulo quebrando não trava os outros nem o personagem.
+--
+-- Também existe um "estado compartilhado" (Estado, passado pra
+-- cada função registrada) que qualquer módulo pode ler e escrever.
+-- Ex.: o TRV marca Estado.chaoTravado = true/false e
+-- Estado.alturaChaoTravado = <altura>: um antifling adaptado pra
+-- ler isso pode escolher não competir com o chão travado, em vez
+-- de forçar velocidade contra ele.
+--
+-- PRIORIDADE SUGERIDA (pode ajustar):
+--   10 = travas de posição/chão (TRV)
+--   50 = voo (Fly)
+--   90 = correções de segurança por último (antifling), porque
+--        ele deve corrigir o resultado final dos outros, não brigar
+--        com eles no meio do caminho.
+-- ==========================================================
+do
+    local RunService = game:GetService("RunService")
+    local G = (getgenv and getgenv()) or _G
+
+    -- se o script mãe for executado de novo, derruba o coordenador antigo
+    if G.NERO_COORD_LIMPAR then
+        pcall(G.NERO_COORD_LIMPAR)
+    end
+
+    local registrados = {}  -- {nome, prioridade, fn}
+    local conn = nil
+
+    -- estado compartilhado entre módulos (sobrevive a reexecução do script)
+    G.NERO_ESTADO = (type(G.NERO_ESTADO) == "table") and G.NERO_ESTADO or {}
+    local Estado = G.NERO_ESTADO
+
+    local Coordenador = {}
+    G.NERO_COORDENADOR = Coordenador
+
+    -- registra uma função pra rodar todo frame, recebendo o Estado compartilhado.
+    -- prioridade menor roda primeiro.
+    function Coordenador.registrar(nome, prioridade, fn)
+        for i = #registrados, 1, -1 do
+            if registrados[i].nome == nome then
+                table.remove(registrados, i) -- evita duplicar se o módulo recarregar
+            end
+        end
+        table.insert(registrados, { nome = nome, prioridade = prioridade or 50, fn = fn })
+        table.sort(registrados, function(a, b) return a.prioridade < b.prioridade end)
+    end
+
+    function Coordenador.remover(nome)
+        for i = #registrados, 1, -1 do
+            if registrados[i].nome == nome then
+                table.remove(registrados, i)
+            end
+        end
+    end
+
+    local function rodarTudo()
+        for _, item in ipairs(registrados) do
+            local ok, err = pcall(item.fn, Estado)
+            if not ok then
+                warn("[Coordenador] erro no módulo '" .. item.nome .. "': " .. tostring(err))
+            end
+        end
+    end
+
+    conn = RunService.Heartbeat:Connect(rodarTudo)
+
+    -- comando manual pra ver o que está registrado agora (debug)
+    G.NERO_COORD_DEBUG = function()
+        for _, item in ipairs(registrados) do
+            print("[Coordenador] registrado: " .. item.nome .. " (prioridade " .. item.prioridade .. ")")
+        end
+    end
+
+    G.NERO_COORD_LIMPAR = function()
+        if conn then conn:Disconnect() end
+        registrados = {}
+    end
+end
+
