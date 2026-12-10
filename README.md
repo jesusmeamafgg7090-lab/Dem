@@ -19562,3 +19562,132 @@ task.spawn(function()
 
     if not ok then warn("[NERO] erro ao adicionar animações: " .. tostring(erro)) end
 end)
+-- ==========================================================
+-- NERO: CORREÇÃO DA ROLETA (lista de animações sumindo)
+-- Cole no FINAL de tudo (abaixo do bloco das animações antigas).
+-- A roleta apaga a lista e baixa de novo toda hora; se o download
+-- falha, sobram poucas. Este bloco guarda a lista completa.
+-- ==========================================================
+task.spawn(function()
+    local ARQUIVO = "7yd7/ListaAnimacoes.json"
+    local Http = game:GetService("HttpService")
+
+    local pegarUpvalues = (debug and debug.getupvalues) or getupvalues
+    if not pegarUpvalues then
+        warn("[NERO] Este executor não permite a correção (falta getupvalues).")
+        return
+    end
+
+    local guardadas, jaTem = {}, {}
+
+    local function guardar(lista)
+        local novas = 0
+        for _, a in ipairs(lista) do
+            local id = tonumber(a.id)
+            if id and id > 0 and not jaTem[id] then
+                jaTem[id] = true
+                table.insert(guardadas, a)
+                novas = novas + 1
+            end
+        end
+        return novas
+    end
+
+    -- lista salva de outra vez que você jogou
+    pcall(function()
+        if isfile(ARQUIVO) then
+            guardar(Http:JSONDecode(readfile(ARQUIVO)))
+        end
+    end)
+
+    local function salvar()
+        pcall(function()
+            if not isfolder("7yd7") then makefolder("7yd7") end
+            writefile(ARQUIVO, Http:JSONEncode(guardadas))
+        end)
+    end
+
+    -- acha a "memória" interna da roleta
+    local function acharState(fn)
+        local ok, valores = pcall(pegarUpvalues, fn)
+        if not ok then return nil end
+        for _, v in pairs(valores) do
+            if type(v) == "table" and rawget(v, "originalAnimationsData") and rawget(v, "favoriteAnimationsFileName") then
+                return v
+            end
+        end
+        return nil
+    end
+
+    -- se a lista da roleta encolheu, coloca a completa de volta
+    local function completar(S)
+        local atual = S.originalAnimationsData
+        if #guardadas == 0 or type(atual) ~= "table" then return false end
+
+        local online, lista = 0, {}
+        for _, a in ipairs(atual) do
+            if (tonumber(a.id) or 0) > 0 then
+                online = online + 1
+            else
+                table.insert(lista, a) -- animações antigas / suas
+            end
+        end
+        if online >= #guardadas then return false end
+
+        for _, a in ipairs(guardadas) do table.insert(lista, a) end
+        S.animationsData = lista
+        S.originalAnimationsData = lista
+        if (S.animationSearchTerm or "") == "" then
+            S.filteredAnimations = lista
+        end
+        S.animationCacheVersion = (S.animationCacheVersion or 0) + 1
+        return true
+    end
+
+    local S, minhaFuncao, ultimaLista
+    local tentativas, ultimaTentativa = 0, 0
+
+    while true do
+        task.wait(0.5)
+        local ok, erro = pcall(function()
+            if not _G.EmotesGUIRunning then return end
+
+            -- roleta ligou (ou religou): intercepta o recarregamento
+            local fn = fetchAllAnimations
+            if type(fn) == "function" and fn ~= minhaFuncao then
+                local achado = acharState(fn)
+                if achado then
+                    S, ultimaLista = achado, nil
+                    minhaFuncao = function(...)
+                        fn(...)
+                        completar(achado)
+                    end
+                    fetchAllAnimations = minhaFuncao
+                    tentativas, ultimaTentativa = 0, os.clock()
+                end
+            end
+            if not S then return end
+
+            if S.originalAnimationsData ~= ultimaLista then
+                ultimaLista = S.originalAnimationsData
+                if guardar(ultimaLista) > 0 then
+                    salvar()
+                    print("[NERO] lista guardada: " .. #guardadas .. " animações")
+                end
+                if completar(S) then
+                    ultimaLista = S.originalAnimationsData
+                    if S.currentMode == "animation" and not S.isLoading then
+                        searchAnimations(S.animationSearchTerm or "")
+                    end
+                end
+            end
+
+            -- ainda não veio a lista grande: tenta baixar de novo (até 5 vezes)
+            if #guardadas < 1000 and tentativas < 5 and os.clock() - ultimaTentativa > 20 then
+                tentativas, ultimaTentativa = tentativas + 1, os.clock()
+                fetchAllAnimations()
+            end
+        end)
+        if not ok then warn("[NERO] correção: " .. tostring(erro)) end
+    end
+end)
