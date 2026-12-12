@@ -3604,16 +3604,6 @@ end)
 -- ============================================================
 -- 🔦 LANTERNA NERO - FUTURE LIGHTING
 -- GUI ORIGINAL PRESERVADA
---
--- FIX: o toggle que createToggle() cria para "LANTERNA" agora
--- pega a cor de getgenv().NERO_PALETA (a paleta do script mãe) na
--- borda (UIStroke), em vez de ficar só na cor padrão do createToggle.
--- Não mexi em createToggle/updateToggle (são de outro arquivo) -
--- só repinto a borda do toggle logo depois de criá-lo e logo depois
--- de cada updateToggle(), que é o único lugar que redesenha esse
--- toggle aqui. Se o toggle usar algo diferente de UIStroke para a
--- cor de "ligado" (ex.: Gradient numa Frame específica), me manda
--- o createToggle/updateToggle que eu ajusto certinho.
 -- ============================================================
 
 task.spawn(function()
@@ -3635,22 +3625,6 @@ task.spawn(function()
     -- ===== TOGGLE NA POSIÇÃO 0 =====
     local LanternaTog, LanternaKnob, LanternaBtn =
         createToggle("LANTERNA", tabContainers[4], 0)
-
-    -- NERO: pinta a borda do toggle com a paleta do mãe
-    local function tintLanternaToggle()
-        local G = (getgenv and getgenv()) or _G
-        local pal = G.NERO_PALETA
-        if typeof(pal) ~= "Color3" then return end
-        for _, inst in ipairs({ LanternaTog, LanternaKnob, LanternaBtn }) do
-            if inst then
-                pcall(function()
-                    local stroke = inst:FindFirstChildWhichIsA("UIStroke")
-                    if stroke then stroke.Color = pal end
-                end)
-            end
-        end
-    end
-    tintLanternaToggle()
 
     -- ===== PAINEL DE POTÊNCIA (FUNDO PRETO) =====
     local powerPanel = Instance.new("Frame")
@@ -3764,6 +3738,104 @@ task.spawn(function()
         end
     end)
 
+    -- ===== COR DA PALETA DA MÃE (SÓ O TOGGLE) =====
+    -- Copia a cor de destaque atual da GUI mãe e aplica no toggle da lanterna.
+    local lastAccent = Color3.fromRGB(255, 100, 0)
+    local themeRef = nil
+    local nextSearch = 0
+
+    -- cor laranja padrão da mãe
+    local function isAccent(c)
+        local h, s, v = Color3.toHSV(c)
+        return h > 0.02 and h < 0.11 and s > 0.6 and v > 0.6
+    end
+
+    -- acha uma borda de destaque da mãe (fora da aba da lanterna)
+    local function findThemeRef()
+        local gui = tabContainers[4]:FindFirstAncestorWhichIsA("LayerCollector")
+        if not gui then
+            return nil
+        end
+
+        for _, d in ipairs(gui:GetDescendants()) do
+            if d:IsA("UIStroke")
+                and d.Transparency < 1
+                and not d:IsDescendantOf(tabContainers[4])
+                and isAccent(d.Color) then
+                return d
+            end
+        end
+
+        return nil
+    end
+
+    local function getThemeColor()
+        if not (themeRef and themeRef.Parent) then
+            themeRef = nil
+            if os.clock() >= nextSearch then
+                nextSearch = os.clock() + 2
+                themeRef = findThemeRef()
+            end
+        end
+
+        if themeRef then
+            return themeRef.Color
+        end
+
+        return lastAccent
+    end
+
+    -- troca só o que está na cor da paleta (laranja antigo ou a última cor aplicada)
+    local function tintObj(o, newC)
+        local function match(c)
+            return c == lastAccent or isAccent(c)
+        end
+
+        if o:IsA("UIStroke") then
+            if match(o.Color) then
+                o.Color = newC
+            end
+        elseif o:IsA("GuiObject") then
+            if match(o.BackgroundColor3) then
+                o.BackgroundColor3 = newC
+            end
+
+            if (o:IsA("TextLabel") or o:IsA("TextButton"))
+                and match(o.TextColor3) then
+                o.TextColor3 = newC
+            end
+
+            if (o:IsA("ImageLabel") or o:IsA("ImageButton"))
+                and match(o.ImageColor3) then
+                o.ImageColor3 = newC
+            end
+        end
+    end
+
+    local function applyTheme()
+        local newC = getThemeColor()
+
+        for _, root in ipairs({ LanternaBtn, LanternaTog, LanternaKnob }) do
+            if root and root.Parent then
+                tintObj(root, newC)
+
+                for _, d in ipairs(root:GetDescendants()) do
+                    tintObj(d, newC)
+                end
+            end
+        end
+
+        lastAccent = newC
+    end
+
+    -- acompanha a paleta em tempo real
+    task.spawn(function()
+        while LanternaTog and LanternaTog.Parent do
+            pcall(applyTheme)
+            task.wait(0.1)
+        end
+    end)
+
     -- ===== CRIAR LANTERNA FUTURE =====
     local function createNeroLight(char)
         local head = char:FindFirstChild("Head")
@@ -3836,7 +3908,7 @@ task.spawn(function()
         end
 
         updateToggle(LanternaTog, LanternaKnob, lightEnabled)
-        tintLanternaToggle() -- NERO: garante que a borda continue na cor da paleta
+        pcall(applyTheme)
     end
 
     -- ===== TOGGLE ORIGINAL =====
