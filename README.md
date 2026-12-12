@@ -3604,6 +3604,7 @@ end)
 -- ============================================================
 -- 🔦 LANTERNA NERO - FUTURE LIGHTING
 -- GUI ORIGINAL PRESERVADA
+-- PAINEL DE POTÊNCIA (− / +) SEGUE A PALETA DO SCRIPT MÃE (ABA 14)
 -- ============================================================
 
 task.spawn(function()
@@ -3622,11 +3623,12 @@ task.spawn(function()
         Lighting.Technology = Enum.Technology.Future
     end)
 
-    -- ===== TOGGLE NA POSIÇÃO 0 =====
+    -- ===== TOGGLE NA POSIÇÃO 0 (ORIGINAL, NÃO MEXI) =====
     local LanternaTog, LanternaKnob, LanternaBtn =
         createToggle("LANTERNA", tabContainers[4], 0)
 
     -- ===== PAINEL DE POTÊNCIA (FUNDO PRETO) =====
+    -- a cor laranja de antes agora é C.primary = cor principal da paleta atual
     local powerPanel = Instance.new("Frame")
     powerPanel.Size = UDim2.new(1, -20, 0, 38)
     powerPanel.Position = UDim2.new(0, 10, 0, 48)
@@ -3637,7 +3639,7 @@ task.spawn(function()
 
     -- BORDA DO PAINEL
     local panelStroke = Instance.new("UIStroke", powerPanel)
-    panelStroke.Color = Color3.fromRGB(255, 100, 0)
+    panelStroke.Color = C.primary
     panelStroke.Thickness = 1
     panelStroke.Transparency = 0
 
@@ -3648,7 +3650,7 @@ task.spawn(function()
     btnMinus.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     btnMinus.BorderSizePixel = 0
     btnMinus.Text = "−"
-    btnMinus.TextColor3 = Color3.fromRGB(255, 100, 0)
+    btnMinus.TextColor3 = C.primary
     btnMinus.TextSize = 18
     btnMinus.Font = Enum.Font.GothamSemibold
     btnMinus.AutoButtonColor = false
@@ -3656,7 +3658,7 @@ task.spawn(function()
     Instance.new("UICorner", btnMinus).CornerRadius = UDim.new(0, 6)
 
     local strokeMinus = Instance.new("UIStroke", btnMinus)
-    strokeMinus.Color = Color3.fromRGB(255, 100, 0)
+    strokeMinus.Color = C.primary
     strokeMinus.Thickness = 0.5
     strokeMinus.Transparency = 0
 
@@ -3665,7 +3667,7 @@ task.spawn(function()
     end)
 
     btnMinus.MouseLeave:Connect(function()
-        btnMinus.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        btnMinus.BackgroundColor3 = powerPanel.BackgroundColor3
     end)
 
     -- ===== DISPLAY CENTRAL =====
@@ -3675,14 +3677,14 @@ task.spawn(function()
     displayText.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     displayText.BorderSizePixel = 0
     displayText.Text = "Potencia: 5%"
-    displayText.TextColor3 = Color3.fromRGB(255, 100, 0)
+    displayText.TextColor3 = C.primary
     displayText.TextSize = 13
     displayText.Font = Enum.Font.GothamMedium
     displayText.Parent = powerPanel
     Instance.new("UICorner", displayText).CornerRadius = UDim.new(0, 6)
 
     local strokeDisplay = Instance.new("UIStroke", displayText)
-    strokeDisplay.Color = Color3.fromRGB(255, 100, 0)
+    strokeDisplay.Color = C.primary
     strokeDisplay.Thickness = 0.5
     strokeDisplay.Transparency = 0
 
@@ -3693,7 +3695,7 @@ task.spawn(function()
     btnPlus.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
     btnPlus.BorderSizePixel = 0
     btnPlus.Text = "+"
-    btnPlus.TextColor3 = Color3.fromRGB(255, 100, 0)
+    btnPlus.TextColor3 = C.primary
     btnPlus.TextSize = 18
     btnPlus.Font = Enum.Font.GothamSemibold
     btnPlus.AutoButtonColor = false
@@ -3701,7 +3703,7 @@ task.spawn(function()
     Instance.new("UICorner", btnPlus).CornerRadius = UDim.new(0, 6)
 
     local strokePlus = Instance.new("UIStroke", btnPlus)
-    strokePlus.Color = Color3.fromRGB(255, 100, 0)
+    strokePlus.Color = C.primary
     strokePlus.Thickness = 0.5
     strokePlus.Transparency = 0
 
@@ -3710,7 +3712,33 @@ task.spawn(function()
     end)
 
     btnPlus.MouseLeave:Connect(function()
-        btnPlus.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        btnPlus.BackgroundColor3 = powerPanel.BackgroundColor3
+    end)
+
+    -- ===== SEGUIR A PALETA (ABA 14) =====
+    -- repinta tudo que era laranja com a cor principal ATUAL da paleta
+    local function pintarPainel()
+        local cor = C.primary
+        panelStroke.Color = cor
+        btnMinus.TextColor3 = cor
+        strokeMinus.Color = cor
+        btnPlus.TextColor3 = cor
+        strokePlus.Color = cor
+        displayText.TextColor3 = cor
+        strokeDisplay.Color = cor
+    end
+
+    -- vigia a paleta: quando a aba PALETAS troca C.primary, repinta o painel
+    task.spawn(function()
+        local ultima = C.primary
+        while powerPanel.Parent do
+            task.wait(0.25)
+            if C.primary ~= ultima then
+                ultima = C.primary
+                task.wait(0.2) -- deixa a aba PALETAS terminar a troca dela
+                pcall(pintarPainel)
+            end
+        end
     end)
 
     -- ===== ATUALIZAR POTÊNCIA =====
@@ -3735,104 +3763,6 @@ task.spawn(function()
         if lightBrightness < 100 then
             lightBrightness = math.min(100, lightBrightness + 1)
             updateDisplay()
-        end
-    end)
-
-    -- ===== COR DA PALETA DA MÃE (SÓ O TOGGLE) =====
-    -- Copia a cor de destaque atual da GUI mãe e aplica no toggle da lanterna.
-    local lastAccent = Color3.fromRGB(255, 100, 0)
-    local themeRef = nil
-    local nextSearch = 0
-
-    -- cor laranja padrão da mãe
-    local function isAccent(c)
-        local h, s, v = Color3.toHSV(c)
-        return h > 0.02 and h < 0.11 and s > 0.6 and v > 0.6
-    end
-
-    -- acha uma borda de destaque da mãe (fora da aba da lanterna)
-    local function findThemeRef()
-        local gui = tabContainers[4]:FindFirstAncestorWhichIsA("LayerCollector")
-        if not gui then
-            return nil
-        end
-
-        for _, d in ipairs(gui:GetDescendants()) do
-            if d:IsA("UIStroke")
-                and d.Transparency < 1
-                and not d:IsDescendantOf(tabContainers[4])
-                and isAccent(d.Color) then
-                return d
-            end
-        end
-
-        return nil
-    end
-
-    local function getThemeColor()
-        if not (themeRef and themeRef.Parent) then
-            themeRef = nil
-            if os.clock() >= nextSearch then
-                nextSearch = os.clock() + 2
-                themeRef = findThemeRef()
-            end
-        end
-
-        if themeRef then
-            return themeRef.Color
-        end
-
-        return lastAccent
-    end
-
-    -- troca só o que está na cor da paleta (laranja antigo ou a última cor aplicada)
-    local function tintObj(o, newC)
-        local function match(c)
-            return c == lastAccent or isAccent(c)
-        end
-
-        if o:IsA("UIStroke") then
-            if match(o.Color) then
-                o.Color = newC
-            end
-        elseif o:IsA("GuiObject") then
-            if match(o.BackgroundColor3) then
-                o.BackgroundColor3 = newC
-            end
-
-            if (o:IsA("TextLabel") or o:IsA("TextButton"))
-                and match(o.TextColor3) then
-                o.TextColor3 = newC
-            end
-
-            if (o:IsA("ImageLabel") or o:IsA("ImageButton"))
-                and match(o.ImageColor3) then
-                o.ImageColor3 = newC
-            end
-        end
-    end
-
-    local function applyTheme()
-        local newC = getThemeColor()
-
-        for _, root in ipairs({ LanternaBtn, LanternaTog, LanternaKnob }) do
-            if root and root.Parent then
-                tintObj(root, newC)
-
-                for _, d in ipairs(root:GetDescendants()) do
-                    tintObj(d, newC)
-                end
-            end
-        end
-
-        lastAccent = newC
-    end
-
-    -- acompanha a paleta em tempo real
-    task.spawn(function()
-        while LanternaTog and LanternaTog.Parent do
-            pcall(applyTheme)
-            task.wait(0.1)
         end
     end)
 
@@ -3908,7 +3838,6 @@ task.spawn(function()
         end
 
         updateToggle(LanternaTog, LanternaKnob, lightEnabled)
-        pcall(applyTheme)
     end
 
     -- ===== TOGGLE ORIGINAL =====
