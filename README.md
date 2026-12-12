@@ -18984,14 +18984,9 @@ task.spawn(function()
 end)
 -- ==========================================================
 -- MEMÓRIA DAS ANIMAÇÕES (NERO) - COLE NO FINAL DE TUDO
--- ATENÇÃO: esta versão SUBSTITUI a antiga (apague a antiga inteira).
--- Agora tudo depende do toggle "Animaçoes .v20":
---   * toggle LIGADO  -> lembra ao renascer e ao entrar no jogo de novo
---                       (salva em arquivo), como antes.
---   * toggle DESLIGADO -> NÃO memoriza e NÃO reaplica nada. Ao desligar,
---                       apaga a memória e volta a animação ao padrão.
---   * ao entrar no jogo, a animação só volta DEPOIS que o toggle ligar
---     (quem liga é o "salvar tudo", só se ele estava ligado quando saiu).
+-- Mantém o pacote de Animações ativo mesmo com o toggle
+-- "Animaçoes .v20" desligado, lembra ao renascer e também
+-- ao executar o script de novo (salva em arquivo).
 -- Não cria nenhuma variável fora do task.spawn.
 -- ==========================================================
 task.spawn(function()
@@ -19017,9 +19012,6 @@ task.spawn(function()
         local LIMITE = 3            -- quantos IDs precisam ser diferentes do padrão pra contar como "pacote"
         local JANELA_SPAWN = 4      -- segundos depois de nascer em que mudanças são ignoradas (jogo mexendo)
         local INTERVALO_GUARDIAO = 1.5
-        local NOME_TOGGLE = "Animaçoes .v20"           -- igual ao nome do toggle
-        local ARQ_ROLETA  = "7yd7/EmoteSettings.json"  -- onde a roleta guarda a última animação
-        local ARQ_SALVAR  = "NERO_config.txt"          -- onde o "salvar tudo" guarda os toggles
 
         -- ===== ESTADO =====
         local pacote = nil          -- o que está memorizado: chave -> AnimationId
@@ -19050,52 +19042,16 @@ task.spawn(function()
             return t ~= nil and next(t) ~= nil
         end
 
-        -- o toggle de animações está LIGADO agora? (a roleta marca isso ao ligar/desligar)
-        local function ligado()
-            return _G.EmotesGUIRunning == true
-        end
-
-        -- lê um arquivo JSON (nil se não existe ou está inválido)
-        local function lerJson(arq)
-            if not (isfile and readfile) then return nil end
-            local ok, txt = pcall(function()
-                if isfile(arq) then return readfile(arq) end
-                return nil
-            end)
-            if not ok or type(txt) ~= "string" or #txt < 2 then return nil end
-            local ok2, t = pcall(function() return HttpService:JSONDecode(txt) end)
-            if ok2 and type(t) == "table" then return t end
-            return nil
-        end
-
-        -- o "salvar tudo" vai ligar o toggle sozinho quando eu entrar?
-        local function toggleVaiLigar()
-            local cfg = lerJson(ARQ_SALVAR)
-            if not cfg or type(cfg.toggles) ~= "table" then return false end
-            local fim = "/" .. NOME_TOGGLE
-            for k, v in pairs(cfg.toggles) do
-                if v == true and type(k) == "string" and k:sub(-#fim) == fim then
-                    return true
-                end
-            end
-            return false
-        end
-
-        -- apaga a "última animação" que a própria roleta lembra
-        local function apagarAnimacaoDaRoleta()
-            pcall(function() G.lastPlayedAnimation = nil end)
-            local cfg = lerJson(ARQ_ROLETA)
-            if not cfg or cfg.LastPlayedAnimationData == nil then return end
-            cfg.LastPlayedAnimationData = nil
-            pcall(function()
-                if writefile then writefile(ARQ_ROLETA, HttpService:JSONEncode(cfg)) end
-            end)
-        end
-
         local function notificar(msg)
             pcall(function()
                 if Notify then Notify(msg) end
             end)
+        end
+
+        -- ===== RECONHECIMENTO DE AVATAR (só funciona em R15) =====
+        local function ehR15(char)
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            return hum ~= nil and hum.RigType == Enum.HumanoidRigType.R15
         end
 
         -- ===== SALVAR / LER (arquivo + memória da sessão) =====
@@ -19208,7 +19164,7 @@ task.spawn(function()
             for i = 1, 3 do
                 if i > 1 then task.wait(0.45) end
                 if not vivo or minha ~= gerAplic or lp.Character ~= char or not temItens(pacote)
-                    or not ligado() then
+                    or not ehR15(char) then
                     return
                 end
                 local anim = char:FindFirstChild("Animate")
@@ -19223,10 +19179,10 @@ task.spawn(function()
         end
 
         -- apaga a memória (e opcionalmente volta pro padrão do jogo)
-        local function limparMemoria(restaurar, silencioso)
+        local function limparMemoria(restaurar)
             pacote = nil
             persistir()
-            if restaurar and originais then
+            if restaurar and originais and ehR15(lp.Character) then
                 local char = lp.Character
                 local anim = char and char:FindFirstChild("Animate")
                 if anim then
@@ -19234,16 +19190,15 @@ task.spawn(function()
                     task.spawn(function() pcall(empurrar, char) end)
                 end
             end
-            if not silencioso then notificar("Memória de animação apagada") end
+            notificar("Memória de animação apagada")
         end
 
         -- ===== DECIDE O QUE FAZER QUANDO O ANIMATE MUDA =====
         local function avaliar()
             if not vivo or not originais then return end
-            if not ligado() then return end -- toggle desligado: não memoriza nem reaplica nada
             local char = lp.Character
             local anim = char and char:FindFirstChild("Animate")
-            if not anim then return end
+            if not anim or not ehR15(char) then return end
             if os.clock() - nascimento < JANELA_SPAWN then return end
 
             -- já está igual ao que foi memorizado: nada a fazer
@@ -19319,22 +19274,36 @@ task.spawn(function()
             end
             nascimento = jaExistia and (os.clock() - 100) or os.clock()
             vigiarAnimate(anim)
-            if temItens(pacote) and ligado() then
+            if temItens(pacote) then
                 task.spawn(reaplicar, char)
             end
         end
 
         local function aoNascer(char, jaExistia)
             if not vivo then return end
-            local anim = char:WaitForChild("Animate", 15)
-            if not anim or not vivo or lp.Character ~= char then return end
-            anim:WaitForChild("idle", 5)
-            anim:WaitForChild("walk", 5)
 
+            -- avatar novo: solta as vigias do anterior antes de checar o tipo
+            limparVigias()
+            originais = nil
             if conexaoChar then
                 pcall(function() conexaoChar:Disconnect() end)
                 conexaoChar = nil
             end
+
+            local hum = char:WaitForChild("Humanoid", 15)
+            if not hum or not vivo or lp.Character ~= char then return end
+            if not ehR15(char) then
+                -- R6: bloqueia tudo, mas mantém o pacote salvo pra quando voltar ao R15
+                notificar("Animação bloqueada: só funciona em R15")
+                return
+            end
+
+            local anim = char:WaitForChild("Animate", 15)
+            if not anim or not vivo or lp.Character ~= char then return end
+            anim:WaitForChild("idle", 5)
+            anim:WaitForChild("walk", 5)
+            if not vivo or lp.Character ~= char then return end
+
             prepararAnimate(char, anim, jaExistia)
 
             -- se o jogo trocar o Animate no meio da vida, liga tudo de novo
@@ -19354,22 +19323,16 @@ task.spawn(function()
         pacote = carregar()
         G.NERO_ANIM_MEM_PACOTE = pacote
 
-        -- toggle NÃO vai ligar sozinho nesta entrada = esquece qualquer animação guardada
-        -- (inclusive a que a própria roleta guarda), pra nada voltar com o toggle desligado
-        if not toggleVaiLigar() then
-            if temItens(pacote) then
-                pacote = nil
-                persistir()
-            end
-            apagarAnimacaoDaRoleta()
-        end
-
         conexaoCharAdded = lp.CharacterAdded:Connect(function(char)
             task.spawn(aoNascer, char, false)
         end)
 
         if lp.Character then
             task.spawn(aoNascer, lp.Character, true)
+        end
+
+        if temItens(pacote) and ehR15(lp.Character) then
+            notificar("Animação restaurada da memória")
         end
 
         -- guardião: se o jogo devolver o padrão sem você pedir, ele reaplica o pacote
@@ -19379,10 +19342,9 @@ task.spawn(function()
                 if not vivo then break end
                 pcall(function()
                     if not temItens(pacote) or not originais then return end
-                    if not ligado() then return end
                     local char = lp.Character
                     local anim = char and char:FindFirstChild("Animate")
-                    if not anim or anim.Disabled then return end
+                    if not anim or anim.Disabled or not ehR15(char) then return end
                     if os.clock() - nascimento < JANELA_SPAWN then return end
                     if os.clock() - ultimaMudanca < 2.5 then return end
                     if os.clock() - ultimoDisabled < 3 then return end
@@ -19391,40 +19353,6 @@ task.spawn(function()
                         reaplicar(char)
                     end
                 end)
-            end
-        end)
-
-        -- ===== VIGIA DO TOGGLE (liga / desliga) =====
-        local function aoLigar()
-            local char = lp.Character
-            if char and temItens(pacote) then
-                notificar("Animação restaurada da memória")
-                task.spawn(reaplicar, char)
-            end
-        end
-
-        local function aoDesligar()
-            -- desligou: esquece tudo e volta a animação do jogo ao padrão
-            limparMemoria(true, true)
-            apagarAnimacaoDaRoleta()
-            -- garante de novo daqui a pouco, caso a roleta ainda estivesse salvando
-            task.delay(1.5, function()
-                if vivo and not ligado() then apagarAnimacaoDaRoleta() end
-            end)
-        end
-
-        task.spawn(function()
-            local ultimo = ligado()
-            while vivo do
-                task.wait(0.25)
-                if not vivo then break end
-                local agora = ligado()
-                if agora ~= ultimo then
-                    ultimo = agora
-                    pcall(function()
-                        if agora then aoLigar() else aoDesligar() end
-                    end)
-                end
             end
         end)
 
