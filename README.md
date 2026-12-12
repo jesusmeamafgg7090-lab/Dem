@@ -15208,6 +15208,98 @@ if NEMO.gen ~= NEMO_GEN then NEMO_SWEEP() end
         NEMO.start()
     end
 end)
+-- ==========================================================
+-- GUARDA DO TOGGLE "Animaçoes .v20"
+-- Cole no FINAL do módulo da animação (logo depois do último "end)"
+-- do arquivo roleta_nero, antes de "TOGGLE: SUPER RING PARTS").
+--
+-- Regra: a animação salva só volta quando você entra no jogo se o
+-- toggle estiver LIGADO (do mesmo jeito que o "salvar tudo" vai
+-- restaurar o toggle). Toggle desligado = animação salva é apagada.
+-- ==========================================================
+do
+    pcall(function()
+        ----------------------- CONFIG (mexa aqui) -----------------------
+        local NOME_TOGGLE = "Animaçoes .v20"           -- igual ao nome do toggle
+        local ARQ_ROLETA  = "7yd7/EmoteSettings.json"  -- onde a roleta guarda a última animação
+        local ARQ_SALVAR  = "NERO_config.txt"          -- onde o "salvar tudo" guarda os toggles
+        local ESPERA_OFF  = 1.5                        -- segundos até apagar de novo depois de desligar
+        ------------------------------------------------------------------
+
+        local HttpService = game:GetService("HttpService")
+
+        local function ler(arq)
+            if not (isfile and readfile) then return nil end
+            local ok, txt = pcall(function()
+                if isfile(arq) then return readfile(arq) end
+                return nil
+            end)
+            if not ok or type(txt) ~= "string" or #txt < 2 then return nil end
+            local ok2, t = pcall(function() return HttpService:JSONDecode(txt) end)
+            if ok2 and type(t) == "table" then return t end
+            return nil
+        end
+
+        -- o toggle vai voltar LIGADO quando eu entrar? (mesma regra do "salvar tudo")
+        local function toggleVaiLigar()
+            local cfg = ler(ARQ_SALVAR)
+            if not cfg or type(cfg.toggles) ~= "table" then return false end
+            local fim = "/" .. NOME_TOGGLE
+            for k, v in pairs(cfg.toggles) do
+                if v == true and type(k) == "string" and k:sub(-#fim) == fim then
+                    return true
+                end
+            end
+            return false
+        end
+
+        -- apaga a "última animação" que a roleta lembra (é ela que volta sozinha ao entrar)
+        local function apagarAnimacaoSalva()
+            pcall(function() getgenv().lastPlayedAnimation = nil end)
+            local cfg = ler(ARQ_ROLETA)
+            if not cfg or cfg.LastPlayedAnimationData == nil then return end
+            cfg.LastPlayedAnimationData = nil
+            pcall(function()
+                if writefile then writefile(ARQ_ROLETA, HttpService:JSONEncode(cfg)) end
+            end)
+        end
+
+        -- 1) ao abrir o script: toggle não vai ligar sozinho = não deixa a animação voltar
+        if not toggleVaiLigar() then
+            apagarAnimacaoSalva()
+        end
+
+        -- 2) durante o jogo: desligou o toggle = apaga de novo (garante, mesmo se algo salvou depois)
+        if type(updateToggle) == "function" then
+            local original = updateToggle
+            local ligadoAgora = false
+
+            local function ehNosso(tog)
+                local linha = tog and tog.Parent
+                if typeof(linha) ~= "Instance" then return false end
+                for _, d in ipairs(linha:GetDescendants()) do
+                    if d:IsA("TextLabel") and d.Text == NOME_TOGGLE then return true end
+                end
+                return false
+            end
+
+            updateToggle = function(tog, knob, estado, ...)
+                local r = original(tog, knob, estado, ...)
+                pcall(function()
+                    if ehNosso(tog) then
+                        ligadoAgora = estado and true or false
+                        if not ligadoAgora then
+                            task.delay(ESPERA_OFF, function()
+                                if not ligadoAgora then apagarAnimacaoSalva() end
+                            end)
+                        end
+                    end
+                end)
+                return r
+            end
+        end
+    end)
+end
 
 
 -- ==========================================================
