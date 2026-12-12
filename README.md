@@ -19022,6 +19022,12 @@ task.spawn(function()
             end)
         end
 
+        -- ===== RECONHECIMENTO DE AVATAR (só funciona em R15) =====
+        local function ehR15(char)
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            return hum ~= nil and hum.RigType == Enum.HumanoidRigType.R15
+        end
+
         -- ===== SALVAR / LER (arquivo + memória da sessão) =====
         local function persistir()
             G.NERO_ANIM_MEM_PACOTE = pacote
@@ -19131,7 +19137,8 @@ task.spawn(function()
             local minha = gerAplic
             for i = 1, 3 do
                 if i > 1 then task.wait(0.45) end
-                if not vivo or minha ~= gerAplic or lp.Character ~= char or not temItens(pacote) then
+                if not vivo or minha ~= gerAplic or lp.Character ~= char or not temItens(pacote)
+                    or not ehR15(char) then
                     return
                 end
                 local anim = char:FindFirstChild("Animate")
@@ -19149,7 +19156,7 @@ task.spawn(function()
         local function limparMemoria(restaurar)
             pacote = nil
             persistir()
-            if restaurar and originais then
+            if restaurar and originais and ehR15(lp.Character) then
                 local char = lp.Character
                 local anim = char and char:FindFirstChild("Animate")
                 if anim then
@@ -19165,7 +19172,7 @@ task.spawn(function()
             if not vivo or not originais then return end
             local char = lp.Character
             local anim = char and char:FindFirstChild("Animate")
-            if not anim then return end
+            if not anim or not ehR15(char) then return end
             if os.clock() - nascimento < JANELA_SPAWN then return end
 
             -- já está igual ao que foi memorizado: nada a fazer
@@ -19248,15 +19255,29 @@ task.spawn(function()
 
         local function aoNascer(char, jaExistia)
             if not vivo then return end
-            local anim = char:WaitForChild("Animate", 15)
-            if not anim or not vivo or lp.Character ~= char then return end
-            anim:WaitForChild("idle", 5)
-            anim:WaitForChild("walk", 5)
 
+            -- avatar novo: solta as vigias do anterior antes de checar o tipo
+            limparVigias()
+            originais = nil
             if conexaoChar then
                 pcall(function() conexaoChar:Disconnect() end)
                 conexaoChar = nil
             end
+
+            local hum = char:WaitForChild("Humanoid", 15)
+            if not hum or not vivo or lp.Character ~= char then return end
+            if not ehR15(char) then
+                -- R6: bloqueia tudo, mas mantém o pacote salvo pra quando voltar ao R15
+                notificar("Animação bloqueada: só funciona em R15")
+                return
+            end
+
+            local anim = char:WaitForChild("Animate", 15)
+            if not anim or not vivo or lp.Character ~= char then return end
+            anim:WaitForChild("idle", 5)
+            anim:WaitForChild("walk", 5)
+            if not vivo or lp.Character ~= char then return end
+
             prepararAnimate(char, anim, jaExistia)
 
             -- se o jogo trocar o Animate no meio da vida, liga tudo de novo
@@ -19284,7 +19305,7 @@ task.spawn(function()
             task.spawn(aoNascer, lp.Character, true)
         end
 
-        if temItens(pacote) then
+        if temItens(pacote) and ehR15(lp.Character) then
             notificar("Animação restaurada da memória")
         end
 
@@ -19297,7 +19318,7 @@ task.spawn(function()
                     if not temItens(pacote) or not originais then return end
                     local char = lp.Character
                     local anim = char and char:FindFirstChild("Animate")
-                    if not anim or anim.Disabled then return end
+                    if not anim or anim.Disabled or not ehR15(char) then return end
                     if os.clock() - nascimento < JANELA_SPAWN then return end
                     if os.clock() - ultimaMudanca < 2.5 then return end
                     if os.clock() - ultimoDisabled < 3 then return end
