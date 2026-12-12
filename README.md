@@ -16277,6 +16277,8 @@ task.spawn(function()
         local hrp = char:FindFirstChild("HumanoidRootPart")
         local humanoid = char:FindFirstChildOfClass("Humanoid")
         if not hrp or not humanoid then return end
+        if humanoid.Sit or humanoid.SeatPart then brakingActive = false return end
+        if humanoid.FloorMaterial == Enum.Material.Air then brakingActive = false return end
 
         -- Velocidade apenas no plano horizontal
         local currentVel = hrp.AssemblyLinearVelocity
