@@ -3604,6 +3604,16 @@ end)
 -- ============================================================
 -- 🔦 LANTERNA NERO - FUTURE LIGHTING
 -- GUI ORIGINAL PRESERVADA
+--
+-- FIX: o toggle que createToggle() cria para "LANTERNA" agora
+-- pega a cor de getgenv().NERO_PALETA (a paleta do script mãe) na
+-- borda (UIStroke), em vez de ficar só na cor padrão do createToggle.
+-- Não mexi em createToggle/updateToggle (são de outro arquivo) -
+-- só repinto a borda do toggle logo depois de criá-lo e logo depois
+-- de cada updateToggle(), que é o único lugar que redesenha esse
+-- toggle aqui. Se o toggle usar algo diferente de UIStroke para a
+-- cor de "ligado" (ex.: Gradient numa Frame específica), me manda
+-- o createToggle/updateToggle que eu ajusto certinho.
 -- ============================================================
 
 task.spawn(function()
@@ -3625,6 +3635,22 @@ task.spawn(function()
     -- ===== TOGGLE NA POSIÇÃO 0 =====
     local LanternaTog, LanternaKnob, LanternaBtn =
         createToggle("LANTERNA", tabContainers[4], 0)
+
+    -- NERO: pinta a borda do toggle com a paleta do mãe
+    local function tintLanternaToggle()
+        local G = (getgenv and getgenv()) or _G
+        local pal = G.NERO_PALETA
+        if typeof(pal) ~= "Color3" then return end
+        for _, inst in ipairs({ LanternaTog, LanternaKnob, LanternaBtn }) do
+            if inst then
+                pcall(function()
+                    local stroke = inst:FindFirstChildWhichIsA("UIStroke")
+                    if stroke then stroke.Color = pal end
+                end)
+            end
+        end
+    end
+    tintLanternaToggle()
 
     -- ===== PAINEL DE POTÊNCIA (FUNDO PRETO) =====
     local powerPanel = Instance.new("Frame")
@@ -3810,6 +3836,7 @@ task.spawn(function()
         end
 
         updateToggle(LanternaTog, LanternaKnob, lightEnabled)
+        tintLanternaToggle() -- NERO: garante que a borda continue na cor da paleta
     end
 
     -- ===== TOGGLE ORIGINAL =====
@@ -3834,7 +3861,6 @@ task.spawn(function()
 
     print("[LANTERNA NERO] FUTURE | Alcance: 3000 studs | Início: 5%")
 end)
-
  -- ==================== MÓDULO: SONS E ANIMAÇÕES ONE UI + MÚSICA ====================
 local isAnimating = false
 local currentTweenMain = nil
