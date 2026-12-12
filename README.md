@@ -15141,6 +15141,73 @@ task.spawn(function()
         end
     end
 end)
+-- NERO: se desligaram o toggle durante a montagem, limpa o que sobrou
+if NEMO.gen ~= NEMO_GEN then NEMO_SWEEP() end
+    end
+    -- ===== FIM DO CORPO ORIGINAL DA ROLETA =====
+
+    function NEMO.start()
+        if NEMO.on then return end
+        NEMO.on = true
+        NEMO.gen = NEMO.gen + 1
+        local minhaGen = NEMO.gen
+        task.spawn(function()
+            while NEMO.busy do task.wait(0.1) end
+            if not NEMO.on or NEMO.gen ~= minhaGen then return end
+            NEMO.busy = true
+            NEMO.cleanup = nil
+            _G.EmotesGUIRunning = nil
+            local ok, err = pcall(NEMO_BODY)
+            NEMO.busy = false
+            if not ok then
+                warn("NERO // " .. NOME_TOGGLE .. ": " .. tostring(err))
+            end
+        end)
+    end
+
+    function NEMO.stop()
+        if not NEMO.on then return end
+        NEMO.on = false
+        NEMO.gen = NEMO.gen + 1
+        if NEMO.cleanup then pcall(NEMO.cleanup, RESETAR_AO_DESLIGAR) end
+        for _, c in ipairs(NEMO.conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        NEMO.conns = {}
+        NEMO_SWEEP()
+        _G.EmotesGUIRunning = nil
+    end
+
+    -- ===== TOGGLE NO SCRIPT MÃE (mesmo nome, aba e posição do antigo) =====
+    local temMae = (type(createToggle) == "function") and (type(updateToggle) == "function")
+        and (tabContainers ~= nil) and (tabContainers[ABA_TOGGLE] ~= nil)
+
+    if temMae then
+        local AnimTog, AnimKnob, AnimBtn = createToggle(NOME_TOGGLE, tabContainers[ABA_TOGGLE], POS_TOGGLE)
+        local ligado = false
+
+        AnimBtn.MouseButton1Click:Connect(function()
+            ligado = not ligado
+            updateToggle(AnimTog, AnimKnob, ligado)
+            if ligado then
+                NEMO.start()
+                if Notify then Notify(NOME_TOGGLE .. " ativado!") end
+            else
+                NEMO.stop()
+                if Notify then Notify("❌ " .. NOME_TOGGLE .. " desativado!") end
+            end
+        end)
+
+        -- limpeza quando o script mãe for fechado
+        if NERO and NERO.Connections then
+            table.insert(NERO.Connections, {Disconnect = function() NEMO.stop() end})
+        end
+    else
+        -- rodando sozinho: liga direto
+        NEMO.start()
+    end
+end)
+
 
 -- ==========================================================
 -- TOGGLE: SUPER RING PARTS (ABA 2 - TROLLING)
