@@ -19742,3 +19742,871 @@ task.spawn(function()
         if not ok then warn("[NERO] correção: " .. tostring(erro)) end
     end
 end)
+-- ==========================================================
+-- MÓDULO: TEMAS (fotos em pixel no fundo da GUI mãe)
+-- Cola esse bloco no FINAL do script mãe, DEPOIS do módulo de paletas.
+-- Ele cria 7 toggles novos na aba PALETAS, abaixo das cores.
+-- Os temas são desenhados por código (sem imagem de fora) e usam as
+-- cores da paleta que estiver ativa. Escolher tema não muda a cor.
+-- Tocar no tema ativo desliga ele. A escolha fica salva.
+-- ==========================================================
+task.spawn(function()
+    task.wait(0.8)
+
+    -- >>> AJUSTES: mexa só aqui <<<
+    local NOME_ABA  = "PALETAS"        -- nome da aba do módulo de paletas
+    local ARQUIVO   = "NERO_tema.txt"  -- onde lembra o tema (precisa de writefile)
+    local LARGURA   = 280              -- pixels da foto (maior = mais nítida e mais pesada)
+    local OPACIDADE = 0.1              -- 0 = foto forte, 1 = invisível
+
+    local AssetService = game:GetService("AssetService")
+    local TweenService = game:GetService("TweenService")
+
+    local sqrt, abs, sin, cos, atan2 = math.sqrt, math.abs, math.sin, math.cos, math.atan2
+    local floor, max, min, exp, pi = math.floor, math.max, math.min, math.exp, math.pi
+
+    -- ==================== MATEMÁTICA BASE ====================
+    local function hash(x, y)
+        local n = sin(x * 127.1 + y * 311.7) * 43758.5453
+        return n - floor(n)
+    end
+
+    local function suave(a, b, x)
+        local t = (x - a) / (b - a)
+        if t < 0 then t = 0 elseif t > 1 then t = 1 end
+        return t * t * (3 - 2 * t)
+    end
+
+    local function ruido(x, y)
+        local ix, iy = floor(x), floor(y)
+        local fx, fy = x - ix, y - iy
+        local a, b = hash(ix, iy), hash(ix + 1, iy)
+        local c, d = hash(ix, iy + 1), hash(ix + 1, iy + 1)
+        local ux, uy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
+    end
+
+    local function fbm(x, y)
+        return ruido(x, y) * 0.5 + ruido(x * 2.1, y * 2.1) * 0.25 + ruido(x * 4.3, y * 4.3) * 0.125
+    end
+
+    local function distSeg(px, py, ax, ay, bx, by)
+        local dx, dy = bx - ax, by - ay
+        local t = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)
+        if t < 0 then t = 0 elseif t > 1 then t = 1 end
+        local qx, qy = ax + dx * t, ay + dy * t
+        return sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy))
+    end
+
+    -- ==================== AS CENAS ====================
+    -- Cada cena recebe (aspecto, tamanho de 1 pixel) e devolve uma função f(x, y)
+    -- que dá o brilho de 0 a 1. x vai de 0 a aspecto, y vai de 0 a 1.
+
+    -- ---------- 1) RELÓGIOS ----------
+    local function cenaRelogios(asp, px)
+        local lista = {
+            {0.02, 0.05, 0.40}, {0.42, -0.03, 0.14}, {0.97, 0.68, 0.37}, {0.80, 0.56, 0.08},
+            {0.57, 0.88, 0.17}, {0.09, 1.05, 0.23}, {0.93, 1.06, 0.13},
+        }
+        local n = #lista
+        local cx, cy, rr, th, a1, a2 = {}, {}, {}, {}, {}, {}
+        for i = 1, n do
+            cx[i] = lista[i][1] * asp
+            cy[i] = lista[i][2]
+            rr[i] = lista[i][3]
+            th[i] = max(lista[i][3] * 0.022, px * 0.9)
+            a1[i] = i * 2.3
+            a2[i] = i * 5.1 + 1
+        end
+
+        return function(x, y)
+            local out = 0
+            for i = 1, n do
+                local R = rr[i]
+                local dx, dy = x - cx[i], y - cy[i]
+                local d2 = dx * dx + dy * dy
+                local lim = R * 1.08
+                if d2 < lim * lim then
+                    local d = sqrt(d2)
+                    local rel = d / R
+                    local t = th[i]
+                    local ang = atan2(dy, dx)
+                    local v = 0
+                    if rel < 1 then v = 0.05 end
+                    if abs(rel - 1) * R < t * 1.4 then v = 0.85 end
+                    if abs(rel - 0.94) * R < t * 0.6 then v = max(v, 0.5) end
+                    if rel > 0.82 and rel < 0.9 then
+                        local k = ang / (2 * pi) * 60
+                        if abs(k - floor(k + 0.5)) < 0.14 then v = max(v, 0.55) end
+                    end
+                    if rel > 0.56 and rel < 0.78 then
+                        local k = ang / (2 * pi) * 12
+                        if abs(k - floor(k + 0.5)) < 0.085 + (0.78 - rel) * 0.15 then
+                            v = max(v, 0.75)
+                        end
+                    end
+                    if abs(rel - 0.5) * R < t * 0.8 then v = max(v, 0.4) end
+                    local h1 = distSeg(x, y, cx[i], cy[i],
+                        cx[i] + cos(a1[i]) * R * 0.4, cy[i] + sin(a1[i]) * R * 0.4)
+                    local h2 = distSeg(x, y, cx[i], cy[i],
+                        cx[i] + cos(a2[i]) * R * 0.6, cy[i] + sin(a2[i]) * R * 0.6)
+                    if h1 < t * 1.2 or h2 < t * 0.8 then v = max(v, 0.8) end
+                    if d < R * 0.035 then v = max(v, 0.8) end
+                    if v > 0.3 then
+                        v = v * (0.6 + 0.4 * hash(floor(x * 130), floor(y * 130)))
+                    end
+                    if v > out then out = v end
+                end
+            end
+            if hash(floor(x * 220) + 7, floor(y * 220) + 3) > 0.9985 then
+                out = max(out, 0.5)
+            end
+            return min(1, out * 0.95)
+        end
+    end
+
+    -- ---------- 2) ARAME FARPADO ----------
+    local function cenaArame(asp, px)
+        -- x1, y1, x2, y2, brilho, espessura, maciez, deslocamento da farpa, tem farpa
+        local def = {
+            {0.04, -0.05, 0.72, 1.05, 0.58, 0.0065, 0.0, 0.00, true},
+            {-0.05, 0.20, 1.05, 0.46, 0.55, 0.0060, 0.0, 0.03, true},
+            {-0.05, 0.80, 0.95, -0.05, 0.50, 0.0060, 0.0, 0.05, true},
+            {0.25, 1.05, 1.05, 0.28, 0.54, 0.0065, 0.0, 0.02, true},
+            {-0.05, 0.52, 1.05, 0.66, 0.26, 0.012, 0.7, 0.00, false},
+            {0.58, -0.05, 0.18, 1.05, 0.24, 0.014, 0.8, 0.04, false},
+            {-0.05, 0.60, 1.05, 0.70, 0.42, 0.0045, 0.0, 0.00, true},
+            {0.12, 1.05, 0.62, 0.20, 0.40, 0.0045, 0.0, 0.00, true},
+            {0.80, -0.05, 0.45, 0.90, 0.38, 0.0045, 0.0, 0.00, true},
+        }
+        local W = {}
+        for i, d in ipairs(def) do
+            local ax, ay = d[1] * asp, d[2]
+            local dxl, dyl = (d[3] - d[1]) * asp, d[4] - d[2]
+            local len = sqrt(dxl * dxl + dyl * dyl)
+            local th = max(d[6], px * 0.8)
+            W[i] = {
+                ax = ax, ay = ay, ux = dxl / len, uy = dyl / len,
+                amp = d[5], th = th, sf = d[7], off = d[8], barb = d[9],
+                fase = (i - 1) * 1.7, lim = 0.03 + th * 4,
+            }
+        end
+        local n = #W
+
+        return function(x, y)
+            local gx, gy = x - asp * 0.48, y - 0.58
+            local v = 0.04 + 0.15 * (1 - suave(0, 0.42, sqrt(gx * gx + gy * gy)))
+            for i = 1, n do
+                local w = W[i]
+                local rx, ry = x - w.ax, y - w.ay
+                local p = -rx * w.uy + ry * w.ux
+                local ap = abs(p)
+                if ap < w.lim then
+                    local s = rx * w.ux + ry * w.uy
+                    local tw = sin(s * 85 + w.fase) * w.th * 0.9
+                    local dd = min(abs(p - tw), abs(p + tw))
+                    local i1 = w.amp * (1 - suave(w.th * 0.55, w.th * (1.25 + w.sf * 3), dd))
+                    if w.barb then
+                        local sl = ((s + w.off) % 0.12) - 0.06
+                        if abs(sl) < 0.022 and ap < 0.026 then
+                            local bd = min(abs(p - sl), abs(p + sl)) * 0.7071
+                            local ib = w.amp * 0.9 * (1 - suave(w.th * 0.5, w.th * (1.1 + w.sf * 3), bd))
+                            if ib > i1 then i1 = ib end
+                        end
+                    end
+                    if i1 > v then v = i1 end
+                end
+            end
+            return v
+        end
+    end
+
+    -- ---------- 3) CORRENTES + BORBOLETA ----------
+    local function cenaCorrentes(asp, px)
+        -- cx, cy, ângulo, curvatura, tamanho do elo, meia largura, força, maciez
+        local def = {
+            {0.80, 0.55, 1.62, -0.9, 0.085, 0.024, 0.95, 0.0},
+            {0.30, 0.45, 0.35, 0.8, 0.040, 0.011, 0.90, 0.0},
+            {0.55, 0.62, -0.30, 0.5, 0.038, 0.010, 0.85, 0.0},
+            {0.10, 0.80, -0.9, 0.9, 0.040, 0.010, 0.85, 0.0},
+            {0.35, 0.55, 0.62, 0.3, 0.20, 0.07, 0.80, 0.9},
+            {0.62, 0.40, -0.15, 0.4, 0.07, 0.020, 0.30, 0.7},
+            {0.55, 0.82, 0.10, -0.5, 0.06, 0.016, 0.28, 0.8},
+        }
+        local K = {}
+        for i, d in ipairs(def) do
+            local b = d[6]
+            local t = max(0.35 * b, px * 1.1)
+            local ri = max(0.1, 1 - t / b)
+            K[i] = {
+                cx = d[1] * asp, cy = d[2], ca = cos(d[3]), sa = sin(d[3]), k = d[4],
+                L = d[5], b = b, amp = d[7], sf = d[8],
+                e0 = ri * ri, tb = max(b * 0.30, px * 0.8),
+            }
+        end
+        local n = #K
+        local bs = max(0.04, px * 3)
+        local bx, by = 0.74 * asp, 0.13
+        local cb, sb = cos(0.4), sin(0.4)
+
+        local function elo(sl, p, c, i)
+            local w = c.sf * 0.4 + 0.06
+            if i % 2 == 0 then
+                local q = sl / (c.L * 0.78)
+                local r = p / c.b
+                local e = q * q + r * r
+                return suave(c.e0 - w, c.e0 + w, e) * (1 - suave(1 - w, 1 + w, e))
+            else
+                local lim = c.L * 0.62
+                local h1 = 1 - suave(lim * (1 - w), lim * (1 + w), abs(sl))
+                local h2 = 1 - suave(c.tb * (1 - w), c.tb * (1 + w), abs(p))
+                return h1 * h2
+            end
+        end
+
+        local function elipse(ux, uy, cx, cy, rx, ry, rot)
+            local c, s = cos(rot), sin(rot)
+            local qx, qy = ux - cx, uy - cy
+            local u = qx * c + qy * s
+            local w = -qx * s + qy * c
+            return (u / rx) * (u / rx) + (w / ry) * (w / ry)
+        end
+
+        return function(x, y)
+            local fundo = 0.02 + 0.34 * suave(0.10, 1.0, y)
+            local cad = 0
+            for ci = 1, n do
+                local c = K[ci]
+                local dx, dy = x - c.cx, y - c.cy
+                local X = dx * c.ca + dy * c.sa
+                local Y = -dx * c.sa + dy * c.ca
+                local p = (Y - c.k * X * X) / sqrt(1 + 4 * c.k * c.k * X * X)
+                if abs(p) < c.b * 2.4 + c.sf * c.b * 1.5 then
+                    local i0 = floor(X / c.L)
+                    local best = 0
+                    for i = i0 - 1, i0 + 1 do
+                        local sl = X - (i + 0.5) * c.L
+                        local e = elo(sl, p, c, i)
+                        if e > best then best = e end
+                    end
+                    best = best * c.amp
+                    if best > cad then cad = best end
+                end
+            end
+            local v = fundo * (1 - cad)
+
+            -- estrelinhas no alto
+            if y < 0.45 and hash(floor(x * 300), floor(y * 300)) > 0.9988 then
+                v = max(v, 0.8)
+            end
+
+            -- borboleta
+            local dx, dy = (x - bx) / bs, (y - by) / bs
+            if dx * dx + dy * dy < 4 then
+                local rx, ry = dx * cb - dy * sb, dx * sb + dy * cb
+                local ax = abs(rx)
+                local e1 = elipse(ax, ry, 0.62, -0.38, 0.72, 0.52, -0.45)
+                local e2 = elipse(ax, ry, 0.45, 0.35, 0.42, 0.34, 0.35)
+                local asa = (1 - suave(0.85, 1.0, e1)) + (1 - suave(0.85, 1.0, e2))
+                if asa > 1 then asa = 1 end
+                if ax < 0.07 and abs(ry) < 0.7 then asa = 1 end
+                if asa > v then v = asa end
+            end
+            return v
+        end
+    end
+
+    -- ---------- 4) GALÁXIA ----------
+    local function cenaGalaxia(asp, px)
+        local R = max(0.07, px * 4)
+        local mx, my = 0.82 * asp, 0.2
+        local sg = max(px * 1.1, 0.004)
+        local cs = 0.09
+
+        return function(x, y)
+            local u = x / asp
+            local d = y - (0.85 - u * 0.62)
+            local banda = exp(-(d * 3.4) * (d * 3.4))
+            local n = fbm(x * 4.2 + 3, y * 4.2)
+            local v = 0.03 + banda * (0.10 + 0.32 * n)
+            v = v * (1 - 0.35 * suave(0.55, 0.8, fbm(x * 7, y * 7 + 9)))
+
+            -- estrelas pequenas
+            local gx, gy = floor(x * 320), floor(y * 320)
+            if hash(gx, gy) > 0.9965 then
+                v = max(v, 0.35 + 0.65 * hash(gx + 5, gy + 9))
+            end
+
+            -- estrelas grandes com brilho
+            local cx, cy = floor(x / cs), floor(y / cs)
+            if hash(cx * 3 + 1, cy * 7 + 2) > 0.78 then
+                local sx = (cx + 0.2 + 0.6 * hash(cx, cy + 11)) * cs
+                local sy = (cy + 0.2 + 0.6 * hash(cx + 4, cy)) * cs
+                local dd = sqrt((x - sx) * (x - sx) + (y - sy) * (y - sy))
+                local est = 0.9 * exp(-(dd * dd) / (sg * sg))
+                if min(abs(x - sx), abs(y - sy)) < px * 0.6 and dd < sg * 5 then
+                    est = max(est, 0.5 * (1 - dd / (sg * 5)))
+                end
+                v = max(v, est)
+            end
+
+            -- lua crescente
+            local d1 = sqrt((x - mx) * (x - mx) + (y - my) * (y - my))
+            local ox, oy = x - mx - R * 0.38, y - my + R * 0.15
+            local d2 = sqrt(ox * ox + oy * oy)
+            local m = (1 - suave(R - px, R + px, d1)) * suave(R * 0.9 - px, R * 0.9 + px, d2)
+            v = max(v, 0.9 * m) + 0.12 * exp(-(d1 / (R * 2.5)) * (d1 / (R * 2.5)))
+            return min(1, v)
+        end
+    end
+
+    -- ---------- 5) CIDADE NOTURNA ----------
+    local function cenaCidade(asp, px)
+        local mx, my, mr = asp * 0.22, 0.2, max(0.05, px * 4)
+        local ch = max(0.028, px * 3)
+
+        return function(x, y)
+            local ceu = 0.05 + 0.22 * suave(0.2, 1.0, y)
+            local md = sqrt((x - mx) * (x - mx) + (y - my) * (y - my))
+            local v = ceu + 0.10 * exp(-(md / (mr * 3)) * (md / (mr * 3)))
+            v = max(v, 0.75 * (1 - suave(mr - px, mr + px, md)))
+
+            for cam = 1, 2 do
+                local wcol = (cam == 1) and 0.055 or 0.075
+                local c = floor(x / wcol)
+                local alt
+                if cam == 1 then
+                    alt = 0.30 + 0.34 * hash(c, 3)
+                else
+                    alt = 0.14 + 0.32 * hash(c, 17)
+                end
+                local topo = 1 - alt
+                if y > topo then
+                    local corpo = (cam == 1) and 0.07 or 0.012
+                    local row = floor((y - topo) / ch)
+                    local fx = (x / wcol) % 1
+                    local fy = ((y - topo) / ch) % 1
+                    v = corpo
+                    if fx > 0.22 and fx < 0.78 and fy > 0.25 and fy < 0.75
+                        and hash(c * 13 + row, row * 5 + c) > 0.6 then
+                        if cam == 1 then
+                            v = 0.40
+                        else
+                            v = 0.55 + 0.35 * hash(row, c)
+                        end
+                    end
+                end
+            end
+            return v
+        end
+    end
+
+    -- ---------- 6) MONTANHAS COM NÉVOA ----------
+    local function cenaMontanhas(asp, px)
+        local cam = {
+            {0.52, 0.10, 2.2, 0.25, 0.27},
+            {0.63, 0.12, 3.0, 1.30, 0.19},
+            {0.75, 0.13, 3.8, 2.70, 0.11},
+            {0.88, 0.10, 5.0, 4.10, 0.04},
+        }
+        local mr = max(0.06, px * 4)
+        local mx, my = asp * 0.74, 0.24
+
+        return function(x, y)
+            local ceu = 0.06 + 0.26 * suave(0.0, 0.75, y)
+            local md = sqrt((x - mx) * (x - mx) + (y - my) * (y - my))
+            local v = ceu + 0.18 * exp(-(md / (mr * 3.2)) * (md / (mr * 3.2)))
+            v = max(v, 0.9 * (1 - suave(mr - px, mr + px, md)))
+            for k = 1, 4 do
+                local c = cam[k]
+                local rid = c[1] - c[2] * (0.5 * sin(x * c[3] + c[4])
+                    + 0.3 * sin(x * c[3] * 2.3 + c[4] * 1.7)
+                    + 0.4 * ruido(x * c[3] * 1.5 + k * 9, k * 3.1))
+                if y > rid then
+                    v = c[5] + 0.10 * (1 - suave(rid, rid + 0.22, y))
+                end
+            end
+            return v
+        end
+    end
+
+    -- ---------- 7) CHUVA DIGITAL ----------
+    local function cenaDigital(asp, px)
+        local wc = max(0.016, px * 2.2)
+
+        return function(x, y)
+            local c = floor(x / wc)
+            local fx = (x / wc) % 1
+            local v = 0.035
+            if fx > 0.12 and fx < 0.88 and hash(c, 3) > 0.22 then
+                local dist = (hash(c, 5) * 1.35 - 0.05) - y
+                local comp = 0.25 + 0.55 * hash(c, 9)
+                if dist >= 0 and dist < comp then
+                    local q = 1 - dist / comp
+                    local cel = floor(y / (wc * 1.5))
+                    local glifo = 0.35
+                    if hash(c + 31, cel) > 0.3 then glifo = 1 end
+                    local val = (q ^ 1.7) * 0.72 * glifo
+                    if dist < wc * 1.5 then val = 0.95 end
+                    if val > v then v = val end
+                end
+            end
+            return v
+        end
+    end
+
+    local TEMAS = {
+        { id = "relogios",  nome = "Relógios",  cena = cenaRelogios },
+        { id = "arame",     nome = "Arame",     cena = cenaArame },
+        { id = "correntes", nome = "Correntes", cena = cenaCorrentes },
+        { id = "galaxia",   nome = "Galáxia",   cena = cenaGalaxia },
+        { id = "cidade",    nome = "Cidade",    cena = cenaCidade },
+        { id = "montanhas", nome = "Montanhas", cena = cenaMontanhas },
+        { id = "digital",   nome = "Digital",   cena = cenaDigital },
+    }
+    local porId = {}
+    for _, t in ipairs(TEMAS) do porId[t.id] = t end
+
+    -- ==================== PALETA ATUAL ====================
+    local function paleta()
+        return { bg = C.bg, surface = C.surface, primary = C.primary, premium = C.premium, text = C.text }
+    end
+
+    local function assinatura(p)
+        return tostring(p.bg) .. tostring(p.surface) .. tostring(p.primary)
+            .. tostring(p.premium) .. tostring(p.text)
+    end
+
+    -- brilho (0 a 1) -> cor da paleta
+    local function criarLUT(pal)
+        local stops = {
+            {0, pal.bg}, {0.22, pal.surface}, {0.5, pal.primary}, {0.82, pal.premium}, {1, pal.text},
+        }
+        local lr, lg, lb = {}, {}, {}
+        for k = 0, 255 do
+            local t = k / 255
+            local a, b = stops[1], stops[2]
+            for s = 1, #stops - 1 do
+                if t <= stops[s + 1][1] then
+                    a, b = stops[s], stops[s + 1]
+                    break
+                end
+            end
+            local f = (t - a[1]) / (b[1] - a[1])
+            local ca, cb = a[2], b[2]
+            lr[k + 1] = floor((ca.R + (cb.R - ca.R) * f) * 255 + 0.5)
+            lg[k + 1] = floor((ca.G + (cb.G - ca.G) * f) * 255 + 0.5)
+            lb[k + 1] = floor((ca.B + (cb.B - ca.B) * f) * 255 + 0.5)
+        end
+        return lr, lg, lb
+    end
+
+    -- desenha a cena em w x h pixels e devolve os bytes RGBA (ou nil se cancelou)
+    local function renderizar(tema, w, h, asp, pal, cancelado)
+        local cena = tema.cena(asp, 1 / h)
+        local lr, lg, lb = criarLUT(pal)
+        local dados = table.create(w * h * 4, 255)
+        local idx = 1
+        for j = 0, h - 1 do
+            local y = (j + 0.5) / h
+            for i = 0, w - 1 do
+                local x = (i + 0.5) / w * asp
+                local I = cena(x, y) + (hash(i + 0.5, j + 0.5) - 0.5) * 0.03
+                if I < 0 then I = 0 elseif I > 1 then I = 1 end
+                local k = floor(I * 255 + 0.5) + 1
+                dados[idx] = lr[k]
+                dados[idx + 1] = lg[k]
+                dados[idx + 2] = lb[k]
+                idx = idx + 4
+            end
+            if cancelado and j % 8 == 7 then
+                task.wait()
+                if cancelado() then return nil end
+            end
+        end
+        return dados
+    end
+
+    -- ==================== IMAGEM EDITÁVEL (com plano B) ====================
+    local function novaImagem(w, h)
+        local ok, img = pcall(function()
+            return AssetService:CreateEditableImage({ Size = Vector2.new(w, h) })
+        end)
+        if ok and img then return img end
+        ok, img = pcall(function()
+            local i = Instance.new("EditableImage")
+            i.Size = Vector2.new(w, h)
+            return i
+        end)
+        if ok and img then return img end
+        return nil
+    end
+
+    local function gravar(img, w, h, dados)
+        local ok = false
+        if buffer then
+            ok = pcall(function()
+                local b = buffer.create(#dados)
+                for i = 1, #dados do buffer.writeu8(b, i - 1, dados[i]) end
+                img:WritePixelsBuffer(Vector2.zero, Vector2.new(w, h), b)
+            end)
+        end
+        if not ok then
+            ok = pcall(function()
+                local f = table.create(#dados)
+                for i = 1, #dados do f[i] = dados[i] / 255 end
+                img:WritePixels(Vector2.zero, Vector2.new(w, h), f)
+            end)
+        end
+        return ok
+    end
+
+    local function mostrarImagem(label, img)
+        local ok = pcall(function()
+            label.ImageContent = Content.fromObject(img)
+        end)
+        if not ok then
+            ok = pcall(function() img.Parent = label end)
+        end
+        return ok
+    end
+
+    local function testarModo()
+        local ok = pcall(function()
+            local img = novaImagem(4, 4)
+            assert(img, "sem imagem")
+            assert(gravar(img, 4, 4, table.create(64, 255)), "sem gravar")
+            local l = Instance.new("ImageLabel")
+            assert(mostrarImagem(l, img), "sem mostrar")
+            l:Destroy()
+            pcall(function() img:Destroy() end)
+        end)
+        return ok and "img" or "grad"
+    end
+
+    -- ==================== INSTÂNCIAS (nunca recoloridas pelo módulo de paletas) ====================
+    local function novo(classe, props, pai)
+        local o = Instance.new(classe)
+        o:SetAttribute("NaoRecolorir", true)
+        for k, v in pairs(props) do o[k] = v end
+        o.Parent = pai
+        return o
+    end
+
+    -- plano B: monta a foto com faixas de degradê (mais suave, menos detalhe)
+    local function pintarGradiente(tela, dados, w, h)
+        tela:ClearAllChildren()
+        local segs = w / 20
+        for j = 0, h - 1 do
+            for s = 0, segs - 1 do
+                local quadro = novo("Frame", {
+                    BackgroundColor3 = Color3.new(1, 1, 1),
+                    BorderSizePixel = 0,
+                    Active = false,
+                    Position = UDim2.new(s / segs, 0, j / h, 0),
+                    Size = UDim2.new(1 / segs, 1, 1 / h, 1),
+                }, tela)
+                local ks = {}
+                for k = 0, 19 do
+                    local o = ((j * w + s * 20 + k) * 4) + 1
+                    ks[#ks + 1] = ColorSequenceKeypoint.new(
+                        k / 19, Color3.fromRGB(dados[o], dados[o + 1], dados[o + 2]))
+                end
+                novo("UIGradient", { Color = ColorSequence.new(ks) }, quadro)
+            end
+        end
+    end
+
+    -- ==================== MAIN ====================
+    local function principal()
+        local modo = testarModo()
+
+        -- acha a aba de paletas
+        local cont
+        for _ = 1, 40 do
+            for i, n in ipairs(tabNames) do
+                if n == NOME_ABA and tabContainers[i] then
+                    cont = tabContainers[i]
+                    break
+                end
+            end
+            if cont then break end
+            task.wait(0.25)
+        end
+        if not cont then
+            warn("[TEMAS] aba '" .. NOME_ABA .. "' não encontrada (o módulo de paletas vem antes?)")
+            return
+        end
+
+        -- onde começam as linhas dos temas (logo abaixo das cores)
+        local y0, refX, refScale = 0, 0, 0
+        for _, ch in ipairs(cont:GetChildren()) do
+            if ch:IsA("GuiObject") then
+                y0 = max(y0, ch.Position.Y.Offset + 50)
+                refX, refScale = ch.Position.X.Offset, ch.Position.X.Scale
+            end
+        end
+        if y0 == 0 then y0 = 600 end
+
+        local titulo = novo("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.new(refScale, refX + 6, 0, y0 + 4),
+            Size = UDim2.new(1, -(refX + 6), 0, 18),
+            Text = "TEMAS",
+            TextColor3 = C.subtext,
+            TextSize = 10,
+            Font = Enum.Font.GothamBold,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 2,
+        }, cont)
+        titulo:SetAttribute("NaoRecolorir", nil) -- o título acompanha a paleta
+        y0 = y0 + 26
+        cont.CanvasSize = UDim2.new(0, 0, 0, y0 + #TEMAS * 50 + 10)
+
+        -- ---------- estado ----------
+        local temaAtual = nil
+        local geracao = 0
+        local linhas = {}
+        local minis = {}
+        local fundo, bgImg, bgLabel, bgTela, bgW, bgH, bgTema
+
+        local MW, MH = 54, 30            -- tamanho da miniatura na linha
+        local TW, TH = 72, 40            -- pixels da miniatura (modo imagem)
+        local TWG, THG = 20, 10          -- pixels da miniatura (plano B)
+
+        local function aspectoMain()
+            local s = Main.AbsoluteSize
+            if s.X > 50 and s.Y > 50 then
+                return math.clamp(s.X / s.Y, 0.7, 2.6)
+            end
+            return 1.6
+        end
+
+        -- ---------- fundo da GUI mãe ----------
+        local function garantirFundo()
+            if fundo and fundo.Parent then return fundo end
+            fundo = novo("Frame", {
+                Name = "NeroTemaFundo",
+                Size = UDim2.new(1, 0, 1, 0),
+                BackgroundTransparency = 1,
+                BorderSizePixel = 0,
+                ClipsDescendants = true,
+                Active = false,
+                ZIndex = 0,
+            }, Main)
+            local uc = Main:FindFirstChildOfClass("UICorner")
+            if uc then novo("UICorner", { CornerRadius = uc.CornerRadius }, fundo) end
+            return fundo
+        end
+
+        local function limparFundo()
+            if bgLabel then pcall(function() bgLabel:Destroy() end) end
+            if bgImg then pcall(function() bgImg:Destroy() end) end
+            if bgTela then pcall(function() bgTela:ClearAllChildren() end) end
+            bgLabel, bgImg, bgW, bgH, bgTema = nil, nil, nil, nil, nil
+        end
+
+        local function pintarFundo(tema, pal, minha)
+            local asp = aspectoMain()
+            local cancelado = function() return minha ~= geracao end
+
+            if modo == "img" then
+                local w = LARGURA
+                local h = max(60, floor(w / asp + 0.5))
+                local dados = renderizar(tema, w, h, w / h, pal, cancelado)
+                if not dados or cancelado() then return end
+                local cont2 = garantirFundo()
+
+                if bgTema ~= tema.id or not bgImg or bgW ~= w or bgH ~= h then
+                    limparFundo()
+                    bgImg = novaImagem(w, h)
+                    if not bgImg then return end
+                    bgW, bgH, bgTema = w, h, tema.id
+                    bgLabel = novo("ImageLabel", {
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        ScaleType = Enum.ScaleType.Stretch,
+                        ImageTransparency = 1,
+                        Active = false,
+                        ZIndex = 1,
+                    }, cont2)
+                    local uc = Main:FindFirstChildOfClass("UICorner")
+                    if uc then novo("UICorner", { CornerRadius = uc.CornerRadius }, bgLabel) end
+                    gravar(bgImg, w, h, dados)
+                    mostrarImagem(bgLabel, bgImg)
+                    TweenService:Create(bgLabel, TweenInfo.new(0.4), { ImageTransparency = OPACIDADE }):Play()
+                else
+                    gravar(bgImg, w, h, dados)
+                end
+            else
+                local w, h = 60, 60
+                local dados = renderizar(tema, w, h, asp, pal, cancelado)
+                if not dados or cancelado() then return end
+                local cont2 = garantirFundo()
+                if not bgTela or not bgTela.Parent then
+                    bgTela = novo("Frame", {
+                        Size = UDim2.new(1, 0, 1, 0),
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        Active = false,
+                        ZIndex = 1,
+                    }, cont2)
+                end
+                bgTema = tema.id
+                pintarGradiente(bgTela, dados, w, h)
+            end
+        end
+
+        local function atualizarFundo()
+            geracao = geracao + 1
+            local minha = geracao
+            if not temaAtual then
+                limparFundo()
+                return
+            end
+            local tema = temaAtual
+            task.spawn(function()
+                local ok, err = pcall(pintarFundo, tema, paleta(), minha)
+                if not ok then warn("[TEMAS] " .. tostring(err)) end
+            end)
+        end
+
+        -- ---------- miniaturas ----------
+        local function criarMiniatura(linha, tema)
+            local moldura = novo("Frame", {
+                Size = UDim2.new(0, MW, 0, MH),
+                Position = UDim2.new(0, 112, 0.5, -MH / 2),
+                BackgroundColor3 = Color3.fromRGB(8, 8, 10),
+                BorderSizePixel = 0,
+                ClipsDescendants = true,
+                Active = false,
+                ZIndex = 2,
+            }, linha)
+            novo("UICorner", { CornerRadius = UDim.new(0, 6) }, moldura)
+            novo("UIStroke", {
+                Color = Color3.fromRGB(110, 110, 118), Thickness = 1, Transparency = 0.2,
+            }, moldura)
+
+            local m = { tema = tema }
+            if modo == "img" then
+                m.img = novaImagem(TW, TH)
+                m.label = novo("ImageLabel", {
+                    Size = UDim2.new(1, 0, 1, 0),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    ScaleType = Enum.ScaleType.Stretch,
+                    Active = false,
+                    ZIndex = 3,
+                }, moldura)
+                if m.img then mostrarImagem(m.label, m.img) end
+            else
+                m.tela = novo("Frame", {
+                    Size = UDim2.new(1, 0, 1, 0),
+                    BackgroundTransparency = 1,
+                    BorderSizePixel = 0,
+                    Active = false,
+                    ZIndex = 3,
+                }, moldura)
+            end
+            return m
+        end
+
+        local function atualizarMiniatura(m, pal)
+            if modo == "img" then
+                if not m.img then return end
+                local dados = renderizar(m.tema, TW, TH, TW / TH, pal)
+                if dados then gravar(m.img, TW, TH, dados) end
+            else
+                local dados = renderizar(m.tema, TWG, THG, MW / MH, pal)
+                if dados then pintarGradiente(m.tela, dados, TWG, THG) end
+            end
+        end
+
+        local function atualizarMiniaturas()
+            local pal = paleta()
+            for _, m in ipairs(minis) do
+                pcall(atualizarMiniatura, m, pal)
+                task.wait()
+            end
+        end
+
+        -- ---------- escolha e memória ----------
+        local function marcar(id)
+            for _, l in ipairs(linhas) do
+                pcall(updateToggle, l.tog, l.knob, l.id == id)
+            end
+        end
+
+        local function salvar(id)
+            pcall(function()
+                if writefile then writefile(ARQUIVO, id or "nenhum") end
+            end)
+        end
+
+        local function carregar()
+            local ok, txt = pcall(function()
+                if isfile and readfile and isfile(ARQUIVO) then return readfile(ARQUIVO) end
+                return nil
+            end)
+            if ok and type(txt) == "string" then return porId[txt] end
+            return nil
+        end
+
+        local function escolher(id, silencioso)
+            if temaAtual and temaAtual.id == id then
+                temaAtual = nil
+            else
+                temaAtual = porId[id]
+            end
+            marcar(temaAtual and temaAtual.id or nil)
+            salvar(temaAtual and temaAtual.id or nil)
+            atualizarFundo()
+            if not silencioso then
+                pcall(Notify, temaAtual and ("Tema: " .. temaAtual.nome) or "Tema desligado")
+            end
+        end
+
+        -- ---------- linhas (uma por tema) ----------
+        for i, t in ipairs(TEMAS) do
+            local tog, knob, btn = createToggle(t.nome, cont, y0 + (i - 1) * 50)
+            minis[#minis + 1] = criarMiniatura(tog.Parent, t)
+            linhas[#linhas + 1] = { id = t.id, tog = tog, knob = knob }
+            btn.MouseButton1Click:Connect(function()
+                escolher(t.id)
+            end)
+        end
+        marcar(nil)
+
+        -- desenha as miniaturas (uma por vez, sem travar)
+        task.spawn(atualizarMiniaturas)
+
+        -- tema salvo volta do jeito que você deixou
+        local salvo = carregar()
+        if salvo then
+            task.defer(function()
+                escolher(salvo.id, true)
+            end)
+        end
+
+        -- acompanha a paleta: quando a cor muda, os temas se repintam
+        task.spawn(function()
+            local ultima = assinatura(paleta())
+            while cont.Parent do
+                task.wait(0.3)
+                local atual = assinatura(paleta())
+                if atual ~= ultima then
+                    ultima = atual
+                    task.wait(0.1)
+                    atualizarMiniaturas()
+                    if temaAtual then atualizarFundo() end
+                end
+            end
+        end)
+
+        print("[TEMAS] pronto | modo: " .. (modo == "img" and "imagem" or "degradê (plano B)"))
+    end
+
+    local ok, err = pcall(principal)
+    if not ok then warn("[TEMAS] erro: " .. tostring(err)) end
+end)
