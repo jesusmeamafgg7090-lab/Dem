@@ -3258,10 +3258,9 @@ WcBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-
--- ==================== ABA 11: 💣 EXTREMO (v2 - ISOLADA) ====================
--- Tudo roda dentro de uma função protegida: não cria nenhuma variável local
--- no script mãe e, se der erro aqui, o resto do script continua normal.
+-- ==================== ABA 11: 💣 EXTREMO (v4 - FLING ORIGINAL + ALVO) ====================
+-- Isolada em função protegida: não cria locals no script mãe e, se der erro
+-- aqui, o resto do script continua normal.
 xpcall(function()
     local FAllTog, FAllKnob, FAllBtn = createToggle("Fling All (Física Replicada)", tabContainers[11], 0)
     local GWTog, GWKnob, GWBtn = createToggle("Glitch Avatar (Convulsão FE)", tabContainers[11], 48)
@@ -3274,7 +3273,7 @@ xpcall(function()
     TargetBox.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
     TargetBox.TextColor3 = Color3.fromRGB(255, 255, 255)
     TargetBox.PlaceholderText = "Nome do player (vazio = todos)"
-    TargetBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+    TargetBox.PlaceholderColor3 = Color3.fromRGB(255, 255, 255)
     TargetBox.Text = ""
     TargetBox.Font = Enum.Font.GothamBold
     TargetBox.TextSize = 14
@@ -3285,11 +3284,41 @@ xpcall(function()
     tbStroke.Color = Color3.fromRGB(255, 140, 0)
     tbStroke.Thickness = 1.5
 
-    local function getHRP()
-        return LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    -- ===== TEXTO BRANCO, SEM GRADIENT =====
+    local WHITE = Color3.new(1, 1, 1)
+
+    local function isText(o)
+        return o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox")
     end
 
-    -- acha o player pelo começo do nome ou do display name
+    local function branco(o)
+        if isText(o) then
+            o.TextColor3 = WHITE
+            if o:IsA("TextBox") then o.PlaceholderColor3 = WHITE end
+            for _, g in ipairs(o:GetChildren()) do
+                if g:IsA("UIGradient") then g.Enabled = false end
+            end
+        elseif o:IsA("UIGradient") and o.Parent and isText(o.Parent) then
+            o.Enabled = false
+            o.Parent.TextColor3 = WHITE
+        end
+    end
+
+    local function limpar()
+        for _, o in ipairs(tabContainers[11]:GetDescendants()) do
+            branco(o)
+        end
+    end
+
+    limpar()
+    tabContainers[11].DescendantAdded:Connect(function(o)
+        task.defer(branco, o)
+    end)
+    task.delay(0.5, limpar)
+    task.delay(2, limpar)
+
+    -- ===== ALVO (começo do nome ou do display name) =====
+    local lastTxt, lastP
     local function findTarget(txt)
         txt = string.lower(txt):gsub("%s+", "")
         if txt == "" then return nil end
@@ -3302,80 +3331,82 @@ xpcall(function()
         return nil
     end
 
-    local function ensureBav(hrp)
-        if hrp and not hrp:FindFirstChild("NERO_Fling_Bav") then
+    local function alvoAtual()
+        local txt = TargetBox.Text
+        if txt ~= lastTxt or not lastP or not lastP.Parent then
+            lastTxt = txt
+            lastP = findTarget(txt)
+        end
+        return lastP
+    end
+
+    -- ===== FLING (mecânica ORIGINAL) =====
+    local flingAllConn
+    FAllBtn.MouseButton1Click:Connect(function()
+        NERO.FlingAll = not NERO.FlingAll
+        updateToggle(FAllTog, FAllKnob, NERO.FlingAll)
+        limpar()
+        if NERO.FlingAll then
             local bav = Instance.new("BodyAngularVelocity")
             bav.Name = "NERO_Fling_Bav"
             bav.AngularVelocity = Vector3.new(0, 9999999, 0)
             bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-            bav.Parent = hrp
-        end
-    end
+            if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then bav.Parent = LP.Character.HumanoidRootPart end
 
-    -- ===== FLING (todos ou só o alvo) =====
-    FAllBtn.MouseButton1Click:Connect(function()
-        NERO.FlingAll = not NERO.FlingAll
-        updateToggle(FAllTog, FAllKnob, NERO.FlingAll)
+            flingAllConn = RS.Heartbeat:Connect(function()
+                if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+                    local hrp = LP.Character.HumanoidRootPart
 
-        if NERO.FlingAll then
-            task.spawn(function()
-                while NERO.FlingAll do
-                    local hrp = getHRP()
-                    if hrp then
-                        ensureBav(hrp)
-
-                        local list = {}
-                        local raw = TargetBox.Text
-                        if (raw:gsub("%s", "")) ~= "" then
-                            local t = findTarget(raw)
-                            if t then list = {t} end
-                        else
-                            list = Players:GetPlayers()
+                    if (TargetBox.Text:gsub("%s", "")) ~= "" then
+                        -- só o alvo: gruda nele a cada frame
+                        local t = alvoAtual()
+                        if t and t.Character and t.Character:FindFirstChild("HumanoidRootPart") then
+                            hrp.CFrame = t.Character.HumanoidRootPart.CFrame * CFrame.new(0, 0, 0.5)
                         end
-
-                        for _, p in ipairs(list) do
-                            if not NERO.FlingAll then break end
-                            local th = p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-                            if th then
-                                hrp.CFrame = th.CFrame * CFrame.new(0, 0, 0.5)
+                    else
+                        -- vazio: todos (igual ao original)
+                        for _, p in pairs(Players:GetPlayers()) do
+                            if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                                hrp.CFrame = p.Character.HumanoidRootPart.CFrame * CFrame.new(0, 0, 0.5)
                                 task.wait(0.05)
                             end
                         end
                     end
-                    task.wait()
                 end
             end)
         else
-            local hrp = getHRP()
-            local b = hrp and hrp:FindFirstChild("NERO_Fling_Bav")
-            if b then b:Destroy() end
+            if flingAllConn then flingAllConn:Disconnect() end
+            if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+                local b = LP.Character.HumanoidRootPart:FindFirstChild("NERO_Fling_Bav")
+                if b then b:Destroy() end
+            end
         end
     end)
 
-    -- ===== GLITCH AVATAR =====
+    -- ===== GLITCH AVATAR (original) =====
     local glitchConn
     GWBtn.MouseButton1Click:Connect(function()
         NERO.GlitchWalk = not NERO.GlitchWalk
         updateToggle(GWTog, GWKnob, NERO.GlitchWalk)
+        limpar()
         if NERO.GlitchWalk then
             glitchConn = RS.Heartbeat:Connect(function()
-                local hrp = getHRP()
-                local hum = LP.Character and LP.Character:FindFirstChild("Humanoid")
-                if hrp and hum then
-                    hum.PlatformStand = not hum.PlatformStand
-                    hrp.Velocity = Vector3.new(math.random(-50, 50), math.random(0, 50), math.random(-50, 50))
-                    hrp.CFrame = hrp.CFrame * CFrame.Angles(math.random(-2, 2), math.random(-2, 2), math.random(-2, 2))
+                if LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") and LP.Character:FindFirstChild("Humanoid") then
+                    local hrp = LP.Character.HumanoidRootPart
+                    LP.Character.Humanoid.PlatformStand = not LP.Character.Humanoid.PlatformStand
+                    hrp.Velocity = Vector3.new(math.random(-50,50), math.random(0,50), math.random(-50,50))
+                    hrp.CFrame = hrp.CFrame * CFrame.Angles(math.random(-2,2), math.random(-2,2), math.random(-2,2))
                 end
             end)
         else
             if glitchConn then glitchConn:Disconnect() end
-            local hum = LP.Character and LP.Character:FindFirstChild("Humanoid")
-            if hum then hum.PlatformStand = false end
+            if LP.Character and LP.Character:FindFirstChild("Humanoid") then LP.Character.Humanoid.PlatformStand = false end
         end
     end)
 end, function(err)
     warn("[NERO aba 11] erro: " .. tostring(err))
 end)
+
 
 
 -- ==================== ABA 12: 🗣️ SOCIAL (INTERAÇÃO DE SERVIDOR) ====================
