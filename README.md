@@ -2927,10 +2927,8 @@ createSlider("Velocidade", 48, 16, 500, NERO.SpeedVal, function(v) NERO.SpeedVal
 
 -- ==================== ABA 7: 🌌 OMNI ====================
 local gName = (type(GameName) == "string" and GameName) or "Geral"
-modulo_premium.lua: apague desde local OmniHeader = Instance.new("Frame")
--- MÓDULO PREMIUM (aba OMNIVERSE)
--- Cole no lugar do trecho que vai de "local OmniHeader" até antes de "ABA 8".
-local OmniHeader = Instance.new("Frame")
+
+
 OmniHeader.Size = UDim2.new(1, 0, 0, 40); OmniHeader.Position = UDim2.new(0, 0, 0, 0)
 OmniHeader.BackgroundColor3 = Color3.fromRGB(20, 20, 25); OmniHeader.Parent = tabContainers[7]
 Instance.new("UICorner", OmniHeader).CornerRadius = UDim.new(0, 12)
