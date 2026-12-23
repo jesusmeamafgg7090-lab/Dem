@@ -2927,7 +2927,7 @@ createSlider("Velocidade", 48, 16, 500, NERO.SpeedVal, function(v) NERO.SpeedVal
 
 -- ==================== ABA 7: 🌌 OMNI ====================
 local gName = (type(GameName) == "string" and GameName) or "Geral"
-
+modulo_premium.lua: apague desde local OmniHeader = Instance.new("Frame")
 -- MÓDULO PREMIUM (aba OMNIVERSE)
 -- Cole no lugar do trecho que vai de "local OmniHeader" até antes de "ABA 8".
 local OmniHeader = Instance.new("Frame")
@@ -2971,13 +2971,14 @@ table.insert(NERO.Connections, RS.Heartbeat:Connect(function()
         end
     end
 end))
--- ==================== BOTÃO AUTO / MANUAL ====================
+-- ==================== BOTÃO AUTO / MANUAL / IN OFF ====================
 -- Auto = o ímã antigo (loop acima). Manual = marcar objetos com 2 toques.
 -- Marcação adaptada de obby ruiner, Copyright (C) 2025 hellohellohell012321
 -- GNU GPL v3: https://hellohellohell0.com/LICENSE
--- Modificado em 23/12/2026: sem GUI flutuante, ligado ao botão Auto/Manual
+-- Modificado em 23/12/2026: sem GUI flutuante, ligado ao botão Auto/Manual/In Off
 task.spawn(function()
-    local modo = nil -- nil = nada ligado (botão mostra "Modo")
+    local modo = "In Off" -- "In Off", "Auto" ou "Manual"
+    local CINZA = Color3.fromRGB(150, 150, 150)
     local linha = A_Tog.Parent
     local marcadas, toques, empurrados = {}, {}, {}
     local ultimaHora, ultimaPos = 0, Vector2.zero
@@ -2994,8 +2995,8 @@ task.spawn(function()
     nome.BackgroundTransparency = 1
     nome.Font = Enum.Font.GothamBold
     nome.TextSize = 10
-    nome.TextColor3 = C.premium
-    nome.Text = "Modo"
+    nome.TextColor3 = CINZA
+    nome.Text = modo
 
     -- descrição em 2 linhas, sem passar por baixo do botão
     for _, d in ipairs(linha:GetChildren()) do
@@ -3115,19 +3116,21 @@ task.spawn(function()
     table.insert(NERO.Connections, RS.Stepped:Connect(function() disparar(0) end))
     table.insert(NERO.Connections, RS.Heartbeat:Connect(function() disparar(1) end))
 
-    -- 1 toque = Auto, outro toque = Manual
+    -- 1 toque = Auto, 2 = Manual, 3 = In Off (desliga tudo)
+    local proximo = {["In Off"] = "Auto", Auto = "Manual", Manual = "In Off"}
+
     A_Btn.MouseButton1Click:Connect(function()
-        modo = (modo == "Auto") and "Manual" or "Auto"
-        local auto = modo == "Auto"
+        modo = proximo[modo]
+        local auto, manual = modo == "Auto", modo == "Manual"
         NERO.AetherMagnet = auto
         updateToggle(A_Tog, A_Knob, auto, true) -- cor do botão + "salvar tudo"
         nome.Text = modo
-        nome.TextColor3 = auto and Color3.fromRGB(0, 0, 0) or C.premium
-        aviso.Visible = not auto
-        abrirEspaco(not auto)
+        nome.TextColor3 = auto and Color3.fromRGB(0, 0, 0) or manual and C.premium or CINZA
+        aviso.Visible = manual
+        abrirEspaco(manual)
         table.clear(toques)
         ultimaHora = 0
-        for _, caixa in pairs(marcadas) do caixa.Visible = not auto end
+        for _, caixa in pairs(marcadas) do caixa.Visible = manual end
         if auto then PremiumNotify("Vacuum Magnet", "Coletor sincronizado.") end
     end)
 end)
@@ -3259,6 +3262,7 @@ B_Btn.MouseButton1Click:Connect(function()
         PremiumNotify("Bubble Customizer", "Design do chat restaurado.")
     end
 end)
+
 
 -- ==================== ABA 8: 🔥 CAOS ====================
 local BhTog, BhKnob, BhBtn = createToggle("Buraco Negro (Itens Soltos)", tabContainers[8], 0)
