@@ -2928,6 +2928,8 @@ createSlider("Velocidade", 48, 16, 500, NERO.SpeedVal, function(v) NERO.SpeedVal
 -- ==================== ABA 7: 🌌 OMNI ====================
 local gName = (type(GameName) == "string" and GameName) or "Geral"
 
+-- MÓDULO PREMIUM (aba OMNIVERSE)
+-- Cole no lugar do trecho que vai de "local OmniHeader" até antes de "ABA 8".
 local OmniHeader = Instance.new("Frame")
 OmniHeader.Size = UDim2.new(1, 0, 0, 40); OmniHeader.Position = UDim2.new(0, 0, 0, 0)
 OmniHeader.BackgroundColor3 = Color3.fromRGB(20, 20, 25); OmniHeader.Parent = tabContainers[7]
@@ -2969,7 +2971,166 @@ table.insert(NERO.Connections, RS.Heartbeat:Connect(function()
         end
     end
 end))
-A_Btn.MouseButton1Click:Connect(function() NERO.AetherMagnet = not NERO.AetherMagnet; updateToggle(A_Tog, A_Knob, NERO.AetherMagnet, true); if NERO.AetherMagnet then PremiumNotify("Vacuum Magnet", "Coletor sincronizado.") end end)
+-- ==================== BOTÃO AUTO / MANUAL ====================
+-- Auto = o ímã antigo (loop acima). Manual = marcar objetos com 2 toques.
+-- Marcação adaptada de obby ruiner, Copyright (C) 2025 hellohellohell012321
+-- GNU GPL v3: https://hellohellohell0.com/LICENSE
+-- Modificado em 23/12/2026: sem GUI flutuante, ligado ao botão Auto/Manual
+task.spawn(function()
+    local modo = nil -- nil = nada ligado (botão mostra "Modo")
+    local linha = A_Tog.Parent
+    local marcadas, toques, empurrados = {}, {}, {}
+    local ultimaHora, ultimaPos = 0, Vector2.zero
+    local aberto = false
+
+    -- botão com o nome no lugar da chave
+    A_Knob.Visible = false
+    A_Tog.Size = UDim2.new(0, 52, 0, 24)
+    A_Tog.Position = UDim2.new(1, -61, 0, 13)
+    local borda = Instance.new("UIStroke", A_Tog)
+    borda.Color = C.premium; borda.Transparency = 0.5
+    local nome = Instance.new("TextLabel", A_Tog)
+    nome.Size = UDim2.new(1, 0, 1, 0)
+    nome.BackgroundTransparency = 1
+    nome.Font = Enum.Font.GothamBold
+    nome.TextSize = 10
+    nome.TextColor3 = C.premium
+    nome.Text = "Modo"
+
+    -- descrição em 2 linhas, sem passar por baixo do botão
+    for _, d in ipairs(linha:GetChildren()) do
+        if d:IsA("TextLabel") and d.TextSize == 9 then
+            d.Size = UDim2.new(0, 145, 0, 22)
+            d.TextWrapped = true
+        end
+    end
+
+    -- mensagem pequena abaixo do toggle
+    local aviso = Instance.new("TextLabel")
+    aviso.Size = UDim2.new(1, 0, 0, 14)
+    aviso.Position = UDim2.new(0, 0, 0, linha.Position.Y.Offset + 53)
+    aviso.BackgroundTransparency = 1
+    aviso.Font = Enum.Font.Gotham
+    aviso.TextSize = 10
+    aviso.TextColor3 = C.premium
+    aviso.Text = "Toque em algo 2 vezes"
+    aviso.Visible = false
+    aviso.Parent = linha.Parent
+
+    -- empurra os toggles de baixo para a mensagem caber (e devolve depois)
+    local function abrirEspaco(abrir)
+        if abrir == aberto then return end
+        aberto = abrir
+        local lista = linha.Parent
+        if abrir then
+            for _, o in ipairs(lista:GetChildren()) do
+                if o:IsA("GuiObject") and o ~= aviso and o.Position.Y.Offset > linha.Position.Y.Offset then
+                    empurrados[o] = o.Position
+                    o.Position = o.Position + UDim2.fromOffset(0, 16)
+                end
+            end
+        else
+            for o, pos in pairs(empurrados) do o.Position = pos end
+            table.clear(empurrados)
+        end
+        lista.CanvasSize = lista.CanvasSize + UDim2.fromOffset(0, abrir and 16 or -16)
+    end
+
+    -- Acha a peça debaixo do dedo (ignora paredes invisíveis sem toque)
+    local function pegarPeca(pos)
+        local raio = workspace.CurrentCamera:ScreenPointToRay(pos.X, pos.Y)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        local ignorados = {LP.Character}
+        for _ = 1, 15 do
+            params.FilterDescendantsInstances = ignorados
+            local r = workspace:Raycast(raio.Origin, raio.Direction * 10000, params)
+            if not r or r.Instance == workspace.Terrain then return nil end
+            local p = r.Instance
+            if p.Transparency < 1 or p:FindFirstChildOfClass("TouchTransmitter") then
+                return p
+            end
+            table.insert(ignorados, p)
+        end
+    end
+
+    local function marcar(pos)
+        local p = pegarPeca(pos)
+        if not p then return end
+        if marcadas[p] then
+            marcadas[p]:Destroy()
+            marcadas[p] = nil
+        else
+            local caixa = Instance.new("SelectionBox")
+            caixa.Adornee = p
+            caixa.LineThickness = 0.08
+            caixa.Color3 = p:FindFirstChildOfClass("TouchTransmitter")
+                and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 60, 60)
+            caixa.Parent = Gui
+            marcadas[p] = caixa
+        end
+    end
+
+    local function ehToque(input)
+        return input.UserInputType == Enum.UserInputType.Touch
+            or input.UserInputType == Enum.UserInputType.MouseButton1
+    end
+
+    -- 2 toques no mundo = marcar / desmarcar (arrastar a câmera não conta)
+    table.insert(NERO.Connections, UIS.InputBegan:Connect(function(input, processado)
+        if modo ~= "Manual" or processado or not ehToque(input) then return end
+        toques[input] = {pos = Vector2.new(input.Position.X, input.Position.Y), hora = os.clock()}
+    end))
+
+    table.insert(NERO.Connections, UIS.InputEnded:Connect(function(input)
+        local d = toques[input]
+        if not d then return end
+        toques[input] = nil
+        local pos = Vector2.new(input.Position.X, input.Position.Y)
+        local agora = os.clock()
+        if agora - d.hora > 0.3 or (pos - d.pos).Magnitude > 15 then return end
+        if agora - ultimaHora <= 0.5 and (pos - ultimaPos).Magnitude <= 40 then
+            ultimaHora = 0
+            marcar(pos)
+        else
+            ultimaHora, ultimaPos = agora, pos
+        end
+    end))
+
+    -- Toca nas marcadas: começa antes da física e termina depois
+    local function disparar(estado)
+        if modo ~= "Manual" then return end
+        local char = LP.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local pe = char:FindFirstChild("RightFoot") or char:FindFirstChild("Right Leg")
+        for p in pairs(marcadas) do
+            if p:IsDescendantOf(workspace) and p:FindFirstChildOfClass("TouchTransmitter") then
+                pcall(firetouchinterest, root, p, estado)
+                if pe then pcall(firetouchinterest, pe, p, estado) end
+            end
+        end
+    end
+
+    table.insert(NERO.Connections, RS.Stepped:Connect(function() disparar(0) end))
+    table.insert(NERO.Connections, RS.Heartbeat:Connect(function() disparar(1) end))
+
+    -- 1 toque = Auto, outro toque = Manual
+    A_Btn.MouseButton1Click:Connect(function()
+        modo = (modo == "Auto") and "Manual" or "Auto"
+        local auto = modo == "Auto"
+        NERO.AetherMagnet = auto
+        updateToggle(A_Tog, A_Knob, auto, true) -- cor do botão + "salvar tudo"
+        nome.Text = modo
+        nome.TextColor3 = auto and Color3.fromRGB(0, 0, 0) or C.premium
+        aviso.Visible = not auto
+        abrirEspaco(not auto)
+        table.clear(toques)
+        ultimaHora = 0
+        for _, caixa in pairs(marcadas) do caixa.Visible = not auto end
+        if auto then PremiumNotify("Vacuum Magnet", "Coletor sincronizado.") end
+    end)
+end)
  
 table.insert(NERO.Connections, RS.Heartbeat:Connect(function()
     if NERO.ChronosOverdrive then
