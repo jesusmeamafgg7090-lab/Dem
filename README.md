@@ -2925,10 +2925,10 @@ end
 createSlider("FOV Area", 0, 30, 500, NERO.FOV, function(v) NERO.FOV = v end)
 createSlider("Velocidade", 48, 16, 500, NERO.SpeedVal, function(v) NERO.SpeedVal = v end)
 
--- ==================== ABA 7: 🌌 OMNI ====================
+ -- ==================== ABA 7: 🌌 OMNI ====================
 local gName = (type(GameName) == "string" and GameName) or "Geral"
 
-
+local OmniHeader = Instance.new("Frame")
 OmniHeader.Size = UDim2.new(1, 0, 0, 40); OmniHeader.Position = UDim2.new(0, 0, 0, 0)
 OmniHeader.BackgroundColor3 = Color3.fromRGB(20, 20, 25); OmniHeader.Parent = tabContainers[7]
 Instance.new("UICorner", OmniHeader).CornerRadius = UDim.new(0, 12)
@@ -3260,6 +3260,8 @@ B_Btn.MouseButton1Click:Connect(function()
         PremiumNotify("Bubble Customizer", "Design do chat restaurado.")
     end
 end)
+
+
 
 
 -- ==================== ABA 8: 🔥 CAOS ====================
