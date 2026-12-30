@@ -1,4 +1,82 @@
+-- ===================== AVISO DE SERVIDOR (TRAVA TUDO) =====================
+-- Cole este bloco no TOPO do script, ANTES de tudo o resto.
+-- Ele mostra uma tela cheia, sem nenhum botão, só a mensagem e o link novo
+-- em uma caixa de texto pra pessoa copiar na mão (clicar, Ctrl+A, Ctrl+C).
+-- NADA é executado sozinho: o link fica só como texto.
+-- No final, ele trava a execução (while true) pra o resto do script antigo
+-- (GUI normal, menus etc.) nunca chegar a aparecer.
+do
+    local Players = game:GetService("Players")
+    local LocalPlayer = Players.LocalPlayer
 
+    -- >>> AJUSTES: mexa só aqui <<<
+    local MENSAGEM = "Nosso servidor foi derrubado.\nPor favor, use a nova versão abaixo:"
+    local LINK_NOVO = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/jesusmeamafgg7090-lab/Dem3/refs/heads/main/README.md"))()'
+    local DICA = "Clique na caixa acima, aperte Ctrl+A e depois Ctrl+C para copiar"
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "AvisoServidor"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 999999999
+    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+    local fundo = Instance.new("Frame")
+    fundo.Size = UDim2.fromScale(1, 1)
+    fundo.BackgroundColor3 = Color3.fromRGB(8, 8, 8)
+    fundo.BorderSizePixel = 0
+    fundo.Active = true -- bloqueia clique em qualquer coisa atrás
+    fundo.Parent = gui
+
+    local caixa = Instance.new("Frame")
+    caixa.Size = UDim2.fromScale(0.82, 0.4)
+    caixa.AnchorPoint = Vector2.new(0.5, 0.5)
+    caixa.Position = UDim2.fromScale(0.5, 0.5)
+    caixa.BackgroundColor3 = Color3.fromRGB(24, 24, 24)
+    caixa.BorderSizePixel = 0
+    caixa.Parent = fundo
+    Instance.new("UICorner", caixa).CornerRadius = UDim.new(0, 14)
+
+    local titulo = Instance.new("TextLabel")
+    titulo.BackgroundTransparency = 1
+    titulo.Size = UDim2.new(1, -40, 0, 70)
+    titulo.Position = UDim2.new(0, 20, 0, 20)
+    titulo.Font = Enum.Font.GothamBold
+    titulo.TextSize = 20
+    titulo.TextColor3 = Color3.fromRGB(255, 140, 0)
+    titulo.TextWrapped = true
+    titulo.TextYAlignment = Enum.TextYAlignment.Top
+    titulo.Text = MENSAGEM
+    titulo.Parent = caixa
+
+    local linkBox = Instance.new("TextBox")
+    linkBox.Size = UDim2.new(1, -40, 0, 56)
+    linkBox.Position = UDim2.new(0, 20, 0, 100)
+    linkBox.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+    linkBox.Font = Enum.Font.Code
+    linkBox.TextSize = 13
+    linkBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    linkBox.ClearTextOnFocus = false
+    linkBox.TextWrapped = true
+    linkBox.Text = LINK_NOVO
+    linkBox.Parent = caixa
+    Instance.new("UICorner", linkBox).CornerRadius = UDim.new(0, 8)
+
+    local dica = Instance.new("TextLabel")
+    dica.BackgroundTransparency = 1
+    dica.Size = UDim2.new(1, -40, 0, 26)
+    dica.Position = UDim2.new(0, 20, 0, 164)
+    dica.Font = Enum.Font.Gotham
+    dica.TextSize = 12
+    dica.TextColor3 = Color3.fromRGB(180, 180, 180)
+    dica.Text = DICA
+    dica.Parent = caixa
+
+    -- trava aqui: o que vier depois deste bloco, no mesmo script, nunca roda
+    while true do
+        task.wait(1)
+    end
+end
 
 --==========================================================
 -- NERO  //  ABERTURA (loading) v7  //  QUASE IGUAL À FOTO
